@@ -1,4 +1,8 @@
-# gh-source — GitHub Release → AltStore/SideStore 源
+# AltBridge — GitHub Release → AltStore/SideStore 源
+
+把 GitHub 仓库的 Release 转成 AltStore / SideStore 可直接添加的应用源，跑在 Cloudflare Workers 上。
+
+> 仓库曾用名 `gh-source`，线上 Worker 名称仍是 `gh-source`（改名会导致已有部署失效）。
 
 ## 目录
 
