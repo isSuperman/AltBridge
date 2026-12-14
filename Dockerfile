@@ -36,15 +36,18 @@ ENV TZ=Asia/Shanghai \
     PORT=8080 \
     DATA_DIR=/data
 
-# 用非 root 运行；/data 预先建好并授权
-RUN mkdir -p /data && chown -R node:node /data
+# /data 预先建好并授权；su-exec 用于启动时降权到 node
+RUN mkdir -p /data && chown -R node:node /data \
+ && apk add --no-cache su-exec
 
 COPY --from=build --chown=node:node /app/altbridge.mjs /app/altbridge.mjs
 # 入口脚本：不依赖 PATH（群晖 GUI 创建容器时可能把 PATH 覆盖掉）
 COPY --chown=node:node server/start.sh /app/start.sh
 RUN chmod +x /app/start.sh
 
-USER node
+# 注意：这里**不写 USER node**，容器以 root 启动。
+# 原因：群晖/其他 NAS 挂载进来的 /data 通常属于 root，用 node(1000) 写会 EACCES。
+# 改为由 start.sh 在启动时把 /data 属主改成 node，再用 su-exec 降权运行 node。
 VOLUME ["/data"]
 EXPOSE 8080
 
