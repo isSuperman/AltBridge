@@ -20,12 +20,10 @@ button.ghost{background:var(--line);color:var(--fg);font-size:13px;padding:6px 1
 button.danger{background:transparent;color:#dc2626;border:1px solid #dc2626;font-size:13px;padding:6px 10px}
 .item{padding:12px 0;border-bottom:1px solid var(--line);font-size:14px}
 .item:last-child{border-bottom:0}
-.item .head{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.item{display:flex;align-items:center;gap:10px}
 .item .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
-.item .tag{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:1px 6px;flex-shrink:0}
-.item.off .name{color:var(--muted)}
-.item .ops{display:flex;gap:6px;flex-wrap:wrap}
-.item .ops button{flex:1;min-width:56px;text-align:center}
+.item .ops{display:flex;gap:6px;flex-shrink:0}
+.item .ops button{min-width:0;text-align:center}
 .item.feed .ops button{flex:0 0 auto;min-width:0}
 .empty{color:var(--muted);font-size:14px;padding:14px 0;text-align:center}
 .msg{font-size:13.5px;margin-top:10px}
@@ -102,7 +100,7 @@ nav.tabs a:hover{border-color:var(--accent);color:var(--accent)}
     <div id="status" class="msg"></div>
     <div id="list"><div class="empty">加载中…</div></div>
     <div class="hint">
-      点「隐藏」只是从源里去掉，不删记录；「上移 / 下移」调整显示顺序。<br>
+      「删除」会从配置里移除这个仓库。<br>
       修改后自动保存，客户端下拉刷新即可看到。
     </div>
   </div>
@@ -390,10 +388,9 @@ function render() {
     return;
   }
   list.innerHTML = '';
-  state.watch.forEach((repo, i) => {
-    const off = state.exclude.includes(repo);
+  state.watch.forEach((repo) => {
     const row = document.createElement('div');
-    row.className = 'item' + (off ? ' off' : '');
+    row.className = 'item';
 
     const name = document.createElement('span');
     name.className = 'name';
@@ -411,21 +408,6 @@ function render() {
       return b;
     };
 
-    ops.appendChild(mk('↑', async () => {
-      if (i === 0) return;
-      state.watch.splice(i - 1, 0, state.watch.splice(i, 1)[0]);
-      await save('正在上移…');
-    }));
-    ops.appendChild(mk('↓', async () => {
-      if (i === state.watch.length - 1) return;
-      state.watch.splice(i + 1, 0, state.watch.splice(i, 1)[0]);
-      await save('正在下移…');
-    }));
-    ops.appendChild(mk(off ? '显示' : '隐藏', async () => {
-      if (off) state.exclude = state.exclude.filter((x) => x !== repo);
-      else if (!state.exclude.includes(repo)) state.exclude.push(repo);
-      await save(off ? '正在显示…' : '正在隐藏…');
-    }));
     ops.appendChild(mk('删除', async () => {
       if (!confirm('从源里移除 ' + repo + '？')) return;
       state.watch = state.watch.filter((x) => x !== repo);
@@ -433,16 +415,7 @@ function render() {
       await save('正在删除…');
     }, 'danger'));
 
-    const head = document.createElement('div');
-    head.className = 'head';
-    head.appendChild(name);
-    if (off) {
-      const tag = document.createElement('span');
-      tag.className = 'tag';
-      tag.textContent = '已隐藏';
-      head.appendChild(tag);
-    }
-    row.appendChild(head);
+    row.appendChild(name);
     row.appendChild(ops);
     list.appendChild(row);
   });
@@ -459,8 +432,6 @@ function renderFeeds() {
   state.feeds.forEach((url) => {
     const row = document.createElement('div');
     row.className = 'item feed';
-    const head = document.createElement('div');
-    head.className = 'head';
     const name = document.createElement('span');
     name.className = 'name';
     try {
@@ -473,7 +444,6 @@ function renderFeeds() {
       name.textContent = url.length > 44 ? url.slice(0, 44) + '…' : url;
     }
     name.title = url;
-    head.appendChild(name);
     const ops = document.createElement('div');
     ops.className = 'ops';
     const b = document.createElement('button');
@@ -485,7 +455,7 @@ function renderFeeds() {
       await save('正在移除外部源…');
     };
     ops.appendChild(b);
-    row.appendChild(head);
+    row.appendChild(name);
     row.appendChild(ops);
     box.appendChild(row);
   });
@@ -815,9 +785,8 @@ function renderSummary() {
   const el = $('summary');
   if (!el) return;
   const repos = (state.watch || []).length;
-  const hidden = (state.watch || []).filter((r) => (state.exclude || []).includes(r)).length;
   const feeds = (state.feeds || []).length;
-  const total = repos - hidden + feeds;
+  const total = repos + feeds;
   const t = state.token || {};
   const warns = [];
   if (!t.set) warns.push('未填 GitHub Token');
@@ -825,7 +794,7 @@ function renderSummary() {
 
   const bits = [];
   bits.push(`<span><b>${total}</b> 个 App</span>`);
-  bits.push(`<span>${repos} 仓库${hidden ? `（隐藏 ${hidden}）` : ''}${feeds ? ` + ${feeds} 外部源` : ''}</span>`);
+  bits.push(`<span>${repos} 仓库${feeds ? ` + ${feeds} 外部源` : ''}</span>`);
   if (state.name) bits.push(`<span>名称：${escapeHtml(state.name)}</span>`);
   bits.push(`<span>缓存 ${state.ttl || 600} 秒</span>`);
   bits.push(`<span>${state.proxy ? '镜像：' + escapeHtml(state.proxy) : '直连'}</span>`);
