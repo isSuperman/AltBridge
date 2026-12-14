@@ -1,0 +1,470 @@
+import { buildSource, buildApp, findIcon, fallbackIcon } from './src/source.mjs';
+import { getWatch, getExclude, setWatch, setExclude, getFeeds, setFeeds } from './src/watch.mjs';
+import { fetchFeed, mergeFeeds } from './src/feeds.mjs';
+import { parseImport } from './src/parse.mjs';
+import { ADMIN_HTML } from './src/admin.mjs';
+// worker.js — GitHub Release → AltStore/SideStore 源，跑在 Cloudflare Workers
+// 部署后：
+//   https://<worker>.<sub>.workers.dev/                源索引（apps.json）
+//   https://<worker>.<sub>.workers.dev/<owner>/<repo>  只转一个仓库（临时预览）
+//   https://<worker>.<sub>.workers.dev/refresh         强制刷新缓存
+//
+// 环境变量（wrangler.toml 或 dashboard）：
+//   WATCH      逗号分隔的 owner/repo 列表
+//   SOURCE_NAME 可选，源名称
+//   GH_TOKEN   可选，私有仓库 / 避免限额
+// KV（可选，强烈建议）：绑定名 CACHE，缓存 10 分钟
+
+
+
+// 把各种输入解析成 {owner, repo}：
+//   owner/repo、https://github.com/owner/repo、github.com/owner/repo、git@github.com:owner/repo.git、
+//   带 /tree/main、/releases/tag/v1、?tab=readme 等尾巴的地址
+function parseRepo(input) {
+  if (!input) return null;
+  let v = String(input).trim();
+  if (!v) return null;
+  v = v.replace(/^git@github\.com:/i, '');          // git@github.com:owner/repo.git
+  v = v.replace(/^(?:https?|ssh):\/\//i, '');      // 协议
+  v = v.replace(/^[\w.-]+@/, '');                   // 残留 user@
+  v = v.replace(/^(?:www\.)?github\.com\//i, ''); // 域名
+  v = v.replace(/^\/+/, '');
+  v = v.split(/[?#]/)[0];                          // 查询串 / 锚点
+  const seg = v.split('/').filter(Boolean);
+  if (seg.length < 2) return null;
+  const owner = seg[0];
+  const repo = seg[1].replace(/\.git$/i, '');
+  const re = /^[A-Za-z0-9._-]+$/;
+  if (!re.test(owner) || !re.test(repo)) return null;
+  if (['refresh', 'config', 'api', 'admin'].includes(owner.toLowerCase())) return null;
+  // 形如 gitlab.com/a/b 的地址：owner 位置是别的域名，直接拒绝
+  if (/^[\w-]+(?:\.[\w-]+)+$/.test(owner) && /\.(?:com|org|net|io|dev|so|cn|me|app)$/i.test(owner)) return null;
+  return { owner, repo };
+}
+
+const TTL = 600; // 秒
+// Cloudflare 免费版：单个 Worker 调用最多 50 个子请求。
+//
+// 每个仓库只取**最新一个版本**，实测 5 个子请求：
+//   repos 1 + releases 1 + 读最新 IPA 2 + git tree 1
+// （取 3 个版本要 9 个，没必要——客户端要的是能装的当前版本）
+//
+// 所以：
+//   1) 每个仓库单独缓存，命中时 0 子请求
+//   2) 外部源是别人做好的完整 JSON，1 个请求整包拿，不产生额外开销
+//   3) 50 个预算 ≈ 8 个仓库 + 若干外部源，够用
+const PER_REPO_TTL = 3600;
+const NEGATIVE_TTL = 1800; // 失败结果缓存 30 分钟
+const SUBREQ_LIMIT = 50;
+const SUBREQ_RESERVE = 8;   // 给外部源和零散请求留的余量
+const REPO_FIXED_COST = 3;  // repo + releases + tree
+const COST_PER_VERSION = 2; // 每个版本读 IPA 要 2 个请求
+const MAX_VERSIONS = 1;     // 只要最新版
+
+async function buildOne(repo, env, plain, force, maxVersions = MAX_VERSIONS) {
+  const key = `repo:${repo}:${plain ? 'plain' : 'md'}:${env.INCLUDE_PRERELEASE || ''}:v${MAX_VERSIONS}`;
+  if (env.CACHE && !force) {
+    const hit = await env.CACHE.get(key);
+    if (hit) {
+      try {
+        const parsed = JSON.parse(hit);
+        if (parsed && parsed._none) {
+          return { error: '这个仓库的 Release 里没有带 .ipa 的安装包', cached: true, cost: 0 };
+        }
+        return { app: parsed, cached: true, cost: 0 };
+      } catch {}
+    }
+  }
+  try {
+    // 图标：buildApp 内部去仓库源码找 AppIcon，找不到就用 owner 头像
+    const app = await buildApp(repo, {
+      token: env.GH_TOKEN,
+      plain,
+      prerelease: env.INCLUDE_PRERELEASE === '1',
+      maxVersions: Math.max(1, maxVersions),
+    });
+    if (!app) {
+      return { error: '这个仓库没有可用的安装包', cost: REPO_FIXED_COST + COST_PER_VERSION };
+    }
+    // 图标兜底：owner 头像（不花额外请求）
+    if (!app.iconURL) app.iconURL = fallbackIcon(repo) || '';
+    if (env.CACHE) {
+      try {
+        await env.CACHE.put(key, JSON.stringify(app), { expirationTtl: PER_REPO_TTL });
+      } catch {}
+    }
+    return { app, cost: REPO_FIXED_COST + app.versions.length * COST_PER_VERSION };
+  } catch (e) {
+    const reason = (e && e.reason) || 'read-error';
+    // 只有「永久性」失败才写负缓存（省预算）。
+    // 读取失败（网络/限流/解析）绝不能缓存——之前就是这么干的，
+    // 一次瞬时失败会让这个仓库在 30 分钟内从源里消失。
+    const PERMANENT = new Set(['no-ipa', 'no-repo', 'private']);
+    if (PERMANENT.has(reason) && env.CACHE) {
+      try {
+        await env.CACHE.put(key, JSON.stringify({ _none: true }), { expirationTtl: NEGATIVE_TTL });
+      } catch {}
+    }
+    const msg = {
+      'no-ipa': '这个仓库的 Release 里没有带 .ipa 的安装包',
+      'no-repo': '仓库不存在',
+      private: '私有仓库无法分发',
+    }[reason] || `读取失败（${String((e && e.message) || e)}），稍后重试`;
+    return { error: msg, cost: REPO_FIXED_COST };
+  }
+}
+
+// 外部源里缓存命中的不占子请求，这里按「没命中」的数量估算
+function feedListUncached(results) {
+  return (results || []).filter((r) => r && !r.cached).length;
+}
+
+async function build(repos, env, opts = {}) {
+  const plain = opts.plain === true;
+  const force = opts.force === true;
+
+  // 第一轮：只读缓存，不花子请求预算
+  const results = new Array(repos.length).fill(null);
+  const pending = [];
+  if (env.CACHE) {
+    await Promise.all(repos.map(async (repo, i) => {
+      const key = `repo:${repo}:${plain ? 'plain' : 'md'}:${env.INCLUDE_PRERELEASE || ''}:v${MAX_VERSIONS}`;
+      try {
+        const hit = await env.CACHE.get(key);
+        if (hit) {
+          const parsed = JSON.parse(hit);
+          results[i] = parsed && parsed._none
+            ? { error: '这个仓库的 Release 里没有带 .ipa 的安装包', cached: true, cost: 0 }
+            : { app: parsed, cached: true, cost: 0 };
+        }
+      } catch {}
+    }));
+  }
+  repos.forEach((repo, i) => { if (!results[i]) pending.push([repo, i]); });
+
+  // 先拉外部源：每个只花 1 个子请求（缓存命中 0 个），
+  // 必须排在仓库构建之前，否则仓库把预算吃光，外部源全部失败。
+  let feedResults = [];
+  if (!opts.skipFeeds) {
+    const feedList = await getFeeds(env);
+    if (feedList.length) {
+      feedResults = await Promise.all(feedList.map((u) => fetchFeed(u, env.CACHE)));
+    }
+  }
+
+  // 第二轮：现场构建没缓存的仓库（串行）。
+  // 关键：按剩余预算动态分配，宁可每个仓库少取几个版本，
+  // 也不能让前面的仓库把预算吃光、后面的仓库直接失败。
+  let budget = SUBREQ_LIMIT - SUBREQ_RESERVE;
+  // 外部源已经拉完，扣掉它们实际消耗的（成功的每个占 1，缓存命中的占 0）
+  budget -= feedListUncached(feedResults);
+  budget = Math.max(budget, 0);
+
+  for (const [repo, i] of pending) {
+    const need = REPO_FIXED_COST + MAX_VERSIONS * COST_PER_VERSION;
+    if (budget < need) {
+      // 额度不够了：标为推迟，不报错，下次请求补上
+      results[i] = { deferred: true };
+      continue;
+    }
+    const r = await buildOne(repo, env, plain, force);
+    budget -= (r && r.cost) || need;
+    results[i] = r;
+  }
+
+  const apps = [];
+  const errors = [];
+  results.forEach((r, i) => {
+    if (!r) return;
+    if (r.app) {
+      const app = r.app;
+      if (!app.iconURL) app.iconURL = fallbackIcon(repos[i]) || '';
+      apps.push(app);
+    } else if (r.cached) {
+      // 负缓存命中（之前确认过没有 ipa）：不再重复报错，保持源描述干净
+    } else if (r.deferred) {
+      // 预算用完被推迟：不算错误，下次请求会补上
+      // （放在这里而不是 errors，避免源描述里出现误导性的「暂不可用」）
+    } else if (r.error) {
+      errors.push({ repo: repos[i], error: r.error });
+    }
+  });
+
+  // ---- 合并外部源（用上面已经拉好的结果，不再重复请求）----
+  let feedErrors = [];
+  if (feedResults.length) {
+    const merged = mergeFeeds(apps, feedResults);
+    apps.length = 0;
+    apps.push(...merged.apps);
+    feedErrors = merged.errors;
+  }
+
+  const allErrors = [...errors, ...feedErrors.map((f) => ({ repo: f.feed, error: f.error }))];
+  // 有仓库因为预算被推迟时，这份结果不完整，标出来让调用方别缓存
+  const incomplete = results.some((r) => r && r.deferred);
+
+  return {
+    name: env.SOURCE_NAME || 'My Apps',
+    identifier: 'io.github.gh-source',
+    subtitle: 'GitHub Release → SideStore 应用源',
+    description: '自动把 GitHub 上带 .ipa 的 Release 转成 AltStore / SideStore 源。' +
+      (allErrors.length ? `\n\n暂不可用：${allErrors.map((e) => `${e.repo}（${e.error}）`).join('；')}` : ''),
+    iconURL: 'https://avatars.githubusercontent.com/gh',
+    tintColor: '1F6FEB',
+    apps,
+    news: [],
+    generatedAt: new Date().toISOString(),
+    _incomplete: incomplete,
+  };
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const cors = {
+      'access-control-allow-origin': '*',
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+    };
+    if (request.method === 'OPTIONS') return new Response(null, { headers: cors });
+
+    const path = url.pathname.replace(/^\/+/, '');
+    // 管理页：/admin
+    if (path === 'admin') {
+      return new Response(ADMIN_HTML, {
+        headers: {
+          'content-type': 'text/html; charset=utf-8',
+          'cache-control': 'no-store',
+          'x-frame-options': 'DENY',
+          'referrer-policy': 'no-referrer',
+        },
+      });
+    }
+
+    // ---------- 运行时配置：/config?key=<ADMIN_KEY> 增删改列表 ----------
+    // GET  /config?key=K                                   查看当前列表
+    // GET  /config?key=K&op=add|del|exclude|unexclude|set&repo=owner/repo[,...]
+    // POST /config?key=K   body={"watch":[...],"exclude":[...]}   整体覆盖
+    // 也可用 X-Admin-Key 头代替 ?key=（网页管理页用这个，避免密钥出现在地址栏）
+    if (path === 'config') {
+      const K = env.ADMIN_KEY;
+      const given = request.headers.get('x-admin-key') || url.searchParams.get('key') || '';
+      if (!K || given !== K) {
+        return new Response(JSON.stringify({ error: '需要 ADMIN_KEY' }), { status: 403, headers: cors });
+      }
+
+      let watch = await getWatch(env);
+      let exclude = await getExclude(env);
+      let feeds = await getFeeds(env);
+      // 保存前先记下旧值，用于「只删真正变化的缓存」
+      const oldWatch = [...watch];
+      const oldExclude = [...exclude];
+      const oldFeeds = [...feeds];
+      let imported = null;
+      let op = url.searchParams.get('op') || 'list';
+
+      if (request.method === 'POST') {
+        // 网页管理页：整体提交，最省事也最不容易错位
+        let body = {};
+        try { body = await request.json(); } catch {}
+        if (Array.isArray(body.watch)) watch = body.watch.map((s) => String(s).trim()).filter(Boolean);
+        if (Array.isArray(body.exclude)) exclude = body.exclude.map((s) => String(s).trim()).filter(Boolean);
+        if (Array.isArray(body.feeds)) feeds = body.feeds.map((s) => String(s).trim()).filter(Boolean);
+        // 批量导入：body.text 是一段混合文本，自动拆成仓库 + 外部源
+        if (typeof body.text === 'string' && body.text.trim()) {
+          const parsed = parseImport(body.text);
+          if (!body.replace) {
+            watch = [...watch, ...parsed.repos];
+            feeds = [...feeds, ...parsed.feeds];
+          } else {
+            watch = parsed.repos;
+            feeds = parsed.feeds;
+          }
+          imported = { repos: parsed.repos.length, feeds: parsed.feeds.length, invalid: parsed.invalid };
+        }
+        watch = [...new Set(watch)];
+        exclude = [...new Set(exclude)];
+        feeds = [...new Set(feeds)];
+        op = 'save';
+      } else if (op !== 'list') {
+        const items = (url.searchParams.get('repo') || '').split(',')
+          .map((s) => s.trim()).filter(Boolean);
+        if (op === 'add') watch = [...new Set([...watch, ...items])];
+        if (op === 'del') watch = watch.filter((r) => !items.includes(r));
+        if (op === 'set') watch = [...new Set(items)];
+        if (op === 'exclude') exclude = [...new Set([...exclude, ...items])];
+        if (op === 'unexclude') exclude = exclude.filter((r) => !items.includes(r));
+        // 外部源：op=feed-add|feed-del，用 feed=<url> 传
+        const feedUrl = url.searchParams.get('feed') || '';
+        if (op === 'feed-add' && feedUrl) feeds = [...new Set([...feeds, feedUrl])];
+        if (op === 'feed-del' && feedUrl) feeds = feeds.filter((f) => f !== feedUrl);
+        // 上移/下移：op=up|down&repo=a/b
+        const one = items[0];
+        if ((op === 'up' || op === 'down') && one) {
+          const i = watch.indexOf(one);
+          const j = op === 'up' ? i - 1 : i + 1;
+          if (i >= 0 && j >= 0 && j < watch.length) {
+            [watch[i], watch[j]] = [watch[j], watch[i]];
+          }
+        }
+      }
+
+      if (op !== 'list') {
+        await setWatch(env, watch);
+        await setExclude(env, exclude);
+        await setFeeds(env, feeds);
+        // 精确清理：只删真正受影响的键，不再 list 全表。
+        //
+        // 为什么能这么省：
+        //   - 主源缓存键里带完整仓库列表（src:<a,b,c>::feeds），列表一变键名就变，
+        //     旧键自然不再被读到，靠 TTL 过期即可，不用主动删。
+        //   - 单仓库缓存键是 repo:<owner/repo>:...，只有「被移除」或「被隐藏」的
+        //     仓库需要删；其它仓库的缓存继续有效。
+        //   - 外部源缓存键是 feed:<url>，只有被移除的才需要删。
+        //
+        // 免费版每天写入/删除/列出合计只有 1000 次，这样改一次配置通常只动 1~3 个键。
+        const removed = oldWatch.filter((r) => !watch.includes(r));
+        const toDelete = [];
+
+        for (const repo of removed) {
+          // 仓库被移除：清掉它的单仓库缓存（两种模式 + 带不带 prerelease）
+          toDelete.push(`repo:${repo}:md::v${MAX_VERSIONS}`);
+          toDelete.push(`repo:${repo}:plain::v${MAX_VERSIONS}`);
+          if (env.INCLUDE_PRERELEASE === '1') {
+            toDelete.push(`repo:${repo}:md::1:v${MAX_VERSIONS}`);
+            toDelete.push(`repo:${repo}:plain::1:v${MAX_VERSIONS}`);
+          }
+        }
+
+        // 新被隐藏的仓库：源里不再输出它，但保留单仓库缓存，
+        // 这样再「显示」回来时不用重新构建。
+        for (const f of oldFeeds) {
+          if (!feeds.includes(f)) toDelete.push(`feed:${f}`);
+        }
+
+        if (toDelete.length) {
+          await Promise.all(toDelete.map((k) => env.CACHE.delete(k).catch(() => {})));
+        }
+
+        // 重建主源并写回（键名已随新列表变化，不会和旧缓存冲突）
+        const visible = watch.filter((r) => !exclude.includes(r));
+        if (visible.length || feeds.length) {
+          try {
+            const src = await build(visible, env, {});
+            // 只缓存完整结果：预算不够被推迟的仓库下次请求会补上
+            if (src._incomplete !== true) {
+              delete src._incomplete;
+              // 固定键，与读取侧一致
+              const srcKey = `src:main:${env.INCLUDE_PRERELEASE || ''}`;
+              const payload = {
+                ...src,
+                _cfgRepos: visible.join(','),
+                _cfgFeeds: feeds.length ? feeds.join(',') : '',
+              };
+              await env.CACHE.put(srcKey, JSON.stringify(payload, null, 2), { expirationTtl: TTL });
+            }
+          } catch {
+            // 重建失败不影响保存结果，客户端下次请求会自己重建
+          }
+        }
+      }
+      return new Response(JSON.stringify({
+        op, watch, exclude, feeds,
+        imported: imported || undefined,
+      }, null, 2), { headers: cors });
+    }
+
+    try {
+      // 单仓库预览：/owner/repo，也接受完整地址（/https://github.com/owner/repo 等）
+      const repoParam = url.searchParams.get('repo');
+      const m = parseRepo(repoParam ? decodeURIComponent(repoParam) : '') ||
+                parseRepo(path) ||
+                null;
+
+      // 明显不是仓库的路径（favicon.ico / robots.txt / .png 等）：
+      // 直接 404，不进构建流程，免得白白触发一次主源重建。
+      // 只拦「带扩展名的单段路径」，避免误伤 owner/repo 这种正常请求。
+      if (!repoParam && !m && path && !path.includes('/') && /\.[a-z0-9]{2,5}$/i.test(path)) {
+        return new Response('Not Found', { status: 404, headers: { 'cache-control': 'no-store' } });
+      }
+
+      let repos, key;
+      let srcMeta = null;
+      const plain = url.searchParams.get('plain') === '1';
+      const mode = plain ? ':plain' : '';
+      if (m) {
+        repos = [`${m.owner}/${m.repo}`];
+        key = `src:${repos[0]}:${env.INCLUDE_PRERELEASE || ''}${mode}`;
+      } else {
+        repos = await getWatch(env);
+        const ex = await getExclude(env);
+        if (ex.length) repos = repos.filter((r) => !ex.includes(r));
+        const feedList = await getFeeds(env);
+        const hasFeeds = feedList.length > 0;
+
+        if (!repos.length && !hasFeeds) {
+          // 空列表也返回合法源（否则客户端添加会报错）
+          const empty = {
+            name: env.SOURCE_NAME || 'My Source',
+            identifier: 'io.github.gh-source.empty',
+            subtitle: '还没有添加仓库',
+            description: '还没有添加仓库。到 /admin 页面用管理密钥登录后添加。',
+            iconURL: 'https://avatars.githubusercontent.com/gh', tintColor: '1F6FEB', apps: [], news: [],
+            generatedAt: new Date().toISOString(),
+          };
+          return new Response(JSON.stringify(empty, null, 2), { headers: cors });
+        }
+        // 主源用**固定键**，键名不随列表变化：
+        // 否则每改一次配置就多一个旧键，既占 KV 又要靠 TTL 慢慢清。
+        // 内容里带上「这份缓存对应的配置」，读取时校验，不一致就当没命中。
+        key = `src:main:${env.INCLUDE_PRERELEASE || ''}${mode}`;
+        srcMeta = { repos: repos.join(','), feeds: feedList.join(',') };
+      }
+
+      const force = path === 'refresh';
+      if (env.CACHE && !force) {
+        const hit = await env.CACHE.get(key);
+        if (hit) {
+          try {
+            const parsed = JSON.parse(hit);
+            // 校验这份缓存是不是当前配置的（改过配置就重新构建）
+            const ok = !srcMeta || (
+              parsed._cfgRepos === srcMeta.repos && parsed._cfgFeeds === srcMeta.feeds
+            );
+            if (ok) {
+              // 缓存里带配置指纹，返回给客户端前必须去掉
+              delete parsed._cfgRepos;
+              delete parsed._cfgFeeds;
+              return new Response(JSON.stringify(parsed, null, 2), {
+                headers: { ...cors, 'x-source-cache': 'HIT' },
+              });
+            }
+          } catch {}
+        }
+      }
+
+      const src = await build(repos, env, { plain, force, skipFeeds: !!m });
+      const incomplete = src._incomplete === true;
+      delete src._incomplete;
+      if (srcMeta) {
+        src._cfgRepos = srcMeta.repos;
+        src._cfgFeeds = srcMeta.feeds;
+      }
+      const body = JSON.stringify(src, null, 2);
+      // 缓存里存的指纹字段不能返回给客户端
+      const clientBody = JSON.stringify((() => {
+        const c = { ...src };
+        delete c._cfgRepos;
+        delete c._cfgFeeds;
+        return c;
+      })(), null, 2);
+      // 不完整的结果不写缓存：下次请求会把漏掉的仓库补上
+      if (env.CACHE && !incomplete) ctx.waitUntil(env.CACHE.put(key, body, { expirationTtl: TTL }));
+      return new Response(clientBody, {
+        headers: { ...cors, 'x-source-cache': incomplete ? 'PARTIAL' : (force ? 'REFRESH' : 'MISS') },
+      });
+    } catch (e) {
+      return new Response(JSON.stringify({ error: String(e && e.message || e) }, null, 2), { status: 502, headers: cors });
+    }
+  },
+};

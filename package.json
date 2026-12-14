@@ -1,0 +1,16 @@
+{
+  "name": "gh-source",
+  "version": "1.0.0",
+  "description": "把 GitHub Release 转成 AltStore / SideStore 应用源，跑在 Cloudflare Workers",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "./bundle.sh",
+    "deploy": "npm run build && wrangler deploy"
+  },
+  "devDependencies": {
+    "bplist-parser": "^0.9.0",
+    "esbuild": "^0.24.0"
+  },
+  "license": "MIT"
+}

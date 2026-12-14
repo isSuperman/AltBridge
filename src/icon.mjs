@@ -1,0 +1,94 @@
+// src/icon.mjs — App 图标
+//
+// 只看仓库源码里的 AppIcon.appiconset/*.png，直接引用 raw.githubusercontent.com。
+// 为什么不用 IPA 里的图：Xcode 打包时会把图标转成 CgBI（Apple 私有 PNG：
+// BGRA + 预乘 alpha + 裸 deflate），系统解码器不认，还原需要解压+改像素+重压，
+// 实测 70~170ms CPU，而免费版 Worker 单次只有 10ms，在线做必然报 1102。
+// 仓库源码里那份是标准 PNG，可以直接给客户端引用，不用下载、不用转存。
+
+const UA = { 'user-agent': 'gh-source/1.0' };
+
+// mac 端 / 扩展 / 依赖目录里的 AppIcon 不是这个 App 的图标
+const BAD_DIR = /(^|\/)(AltServer|AltBackup|AltDaemon|AltJIT|AltWidget|AltTests|Pods|Dependencies)(\/|$)|\.(appex|app|framework|bundle)\//i;
+
+function escapeRe(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * 从 git tree 里挑一张图标。返回 tree 条目或 null。
+ *
+ * 选择规则：
+ *   - 只要 AppIcon.appiconset 下的 png/jpg
+ *   - 排除 mac 端、扩展、依赖目录（AltStore 仓库里 10 个 AppIcon 全是 AltServer 的）
+ *   - 优先目录名和 App 同名的
+ *   - 优先 100~300KB（够清晰，又不至于拖慢客户端）
+ */
+export function pickTreeIcon(tree, appName) {
+  if (!Array.isArray(tree)) return null;
+
+  const cands = tree.filter(
+    (t) =>
+      t &&
+      t.type === 'blob' &&
+      t.size > 0 &&
+      /AppIcon\.appiconset\/[^/]+\.(png|jpe?g)$/i.test(t.path) &&
+      !BAD_DIR.test(t.path)
+  );
+  if (!cands.length) return null;
+
+  const name = String(appName || '').toLowerCase();
+  const scored = cands.map((t) => {
+    let score = 0;
+    if (name && new RegExp(`(^|/)${escapeRe(name)}(/|$|\\.)`, 'i').test(t.path)) score += 500;
+    score -= (t.path.split('/').length - 1) * 10; // 目录越浅越可能是主 target
+    const kb = t.size / 1024;
+    score += kb <= 300 ? Math.min(kb, 300) / 30 : -(kb - 300) / 30;
+    return { t, score };
+  });
+
+  scored.sort((a, b) => b.score - a.score);
+  return scored[0] ? scored[0].t : null;
+}
+
+/** 拼成可直接引用的 raw 地址（客户端自己去取，Worker 不下载） */
+export function rawIconURL(repo, branch, filePath) {
+  if (!repo || !branch || !filePath) return null;
+  const safePath = String(filePath).split('/').map(encodeURIComponent).join('/');
+  return `https://raw.githubusercontent.com/${repo}/${encodeURIComponent(branch)}/${safePath}`;
+}
+
+/** 读仓库 git tree（1 个子请求，纯 JSON，0 CPU） */
+export async function fetchTree(repo, branch, token) {
+  const h = { ...UA, accept: 'application/vnd.github+json' };
+  if (token) h.authorization = `bearer ${token}`;
+  const url = `https://api.github.com/repos/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`;
+  const r = await fetch(url, { headers: h });
+  if (!r.ok) throw new Error(`GitHub ${r.status} tree`);
+  const d = await r.json();
+  return d && Array.isArray(d.tree) ? d.tree : null;
+}
+
+/** 兜底：仓库 owner 头像。不发请求，GitHub 会 302 到真实地址 */
+export function avatarFallback(repo) {
+  const owner = String(repo || '').split('/')[0];
+  return owner ? `https://avatars.githubusercontent.com/${encodeURIComponent(owner)}` : null;
+}
+
+/**
+ * 总入口：仓库图标 → 头像。
+ * 返回 { url, source }，source ∈ 'repo' | 'avatar'。
+ */
+export async function resolveIcon({ repo, token, branch, appName }) {
+  try {
+    const b = branch || 'main';
+    const tree = await fetchTree(repo, b, token);
+    const hit = tree ? pickTreeIcon(tree, appName) : null;
+    const url = hit ? rawIconURL(repo, b, hit.path) : null;
+    if (url) return { url, source: 'repo' };
+  } catch (e) {
+    // 仓库太大被截断、限流、或没有 tree：都走头像
+    return { url: avatarFallback(repo), source: 'avatar', err: String(e && e.message || e) };
+  }
+  return { url: avatarFallback(repo), source: 'avatar', err: 'no-candidate' };
+}

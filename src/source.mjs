@@ -1,0 +1,241 @@
+// src/source.mjs — GitHub Release → AltStore/SideStore 源数据构建
+//
+// 图标策略（2026-12-14 修复）：
+//   线上版本的 build() 把 findIcon 整个删掉了（注释写着「不探测图标」），
+//   导致所有 apps[].iconURL 为空，客户端只能显示占位图。
+//   现在改为「仓库 owner 的头像」——只花 1 个子请求，且头像 URL 稳定，
+//   同时也给 source 自身的 iconURL 设置了值。
+//   取不到时回退到 repo owner 的 avatar_url，再不济回退到 GitHub 的
+//   https://avatars.githubusercontent.com/<owner>（GitHub 会 302 到实际头像）。
+
+import { readInfoPlist, readCentralDirectory } from './ipa.mjs';
+import { parsePlist } from './bplist.mjs';
+import { normalizeMarkdown, toPlainText } from './desc.mjs';
+import { resolveIcon, avatarFallback } from './icon.mjs';
+
+const UA = { 'user-agent': 'gh-source/1.0' };
+
+function ghHeaders(token) {
+  const h = { ...UA, accept: 'application/vnd.github+json' };
+  if (token) h.authorization = `bearer ${token}`;
+  return h;
+}
+
+// 带 reason 的失败：让调用方决定能不能写负缓存
+function fail(reason, message) {
+  const e = new Error(message || reason);
+  e.reason = reason;
+  throw e;
+}
+
+async function ghJson(url, token) {
+  const r = await fetch(url, { headers: ghHeaders(token) });
+  if (!r.ok) throw new Error(`GitHub ${r.status} ${url}`);
+  return r.json();
+}
+
+// ---------- 图标 ----------
+// 具体解析逻辑在 src/icon.mjs。这里保留两个薄封装，
+// 兼容 worker.js 的旧调用点与「不需要网络」的兜底场景。
+
+/** owner 头像（会发 1 个请求，失败自动回退无请求版本） */
+export async function findIcon(repo, token) {
+  return (await resolveIcon({ repo, token }))?.url || null;
+}
+
+/** 不带网络请求的兜底头像（用于缓存命中、空列表等场景） */
+export function fallbackIcon(repo) {
+  return avatarFallback(repo);
+}
+
+// ---------- 版本说明 ----------
+
+function versionDescription(releaseBody, appName, plain) {
+  const raw = String(releaseBody || '').trim();
+  if (!raw) return `${appName} 新版本已发布。`;
+  if (plain) return toPlainText(raw) || `${appName} 新版本已发布。`;
+  const md = normalizeMarkdown(raw).trim();
+  return md || `${appName} 新版本已发布。`;
+}
+
+// ---------- 单个应用 ----------
+
+/**
+ * 把一个 GitHub 仓库的 Releases 转成一个 AltStore app 对象。
+ * 返回 null 表示「这个仓库里没有任何可安装的 .ipa」。
+ */
+export async function buildApp(repo, opts = {}) {
+  const { token, plain = false, prerelease = false, maxVersions = 3, icon = null } = opts;
+
+  let info;
+  try {
+    info = await ghJson(`https://api.github.com/repos/${repo}`, token);
+  } catch (e) {
+    // 404 = 仓库不存在（永久）；其它（限流/网络）= 瞬时
+    const permanent = /GitHub 404/.test(String(e && e.message));
+    fail(permanent ? 'no-repo' : 'read-error', String((e && e.message) || e));
+  }
+  if (info && info.private) {
+    // 私有仓库：客户端下载拿不到鉴权，无法分发（永久）
+    fail('private', '私有仓库无法分发');
+  }
+
+  let releases;
+  try {
+    releases = await ghJson(`https://api.github.com/repos/${repo}/releases?per_page=30`, token);
+  } catch (e) {
+    fail('read-error', String((e && e.message) || e));   // 瞬时
+  }
+  if (!Array.isArray(releases) || !releases.length) fail('no-ipa', '仓库没有任何 Release');
+
+  const list = releases.filter((r) => prerelease || !r.prerelease);
+
+  const versions = [];
+  let hasIpaAsset = false;   // 有 .ipa 资产
+  let readFailed = 0;        // 有 ipa 但读 Info.plist 失败（瞬时原因）
+
+  for (const rel of list) {
+    if (versions.length >= maxVersions) break;
+    const assets = Array.isArray(rel.assets) ? rel.assets : [];
+    const ipa = assets.find((a) => /\.ipa$/i.test(a.name || ''));
+    if (!ipa) continue;
+    hasIpaAsset = true;
+
+    let meta = null;
+    try {
+      // 中央目录只读一次：Info.plist 和图标共用
+      const entries = await readCentralDirectory(ipa.browser_download_url, ghHeaders(token), ipa.size);
+      const got = await readInfoPlist(ipa.browser_download_url, ghHeaders(token), ipa.size, entries);
+      const parsed = await parsePlist(got.data);
+      const dict = Array.isArray(parsed) ? parsed[0] : parsed;
+      if (dict && typeof dict === 'object') {
+        meta = { ...dict, bundleIdentifier: dict.CFBundleIdentifier };
+      }
+    } catch {
+      meta = null;
+    }
+    if (!meta || !meta.bundleIdentifier) { readFailed++; continue; }
+
+    versions.push({
+      bundleIdentifier: meta.bundleIdentifier,
+      version: meta.CFBundleShortVersionString || rel.tag_name || '1.0',
+      buildVersion: meta.CFBundleVersion || '1',
+      date: rel.published_at || rel.created_at || new Date().toISOString(),
+      downloadURL: ipa.browser_download_url,
+      size: ipa.size,
+      minOSVersion: meta.MinimumOSVersion || '15.0',
+      localizedDescription: versionDescription(rel.body, meta.CFBundleDisplayName || info.name || repo, plain),
+      beta: !!rel.prerelease,
+    });
+  }
+
+  if (!versions.length) {
+    // 有 ipa 却读不出来 = 瞬时；压根没有 ipa = 永久
+    const reason = hasIpaAsset && readFailed > 0 ? 'read-error' : 'no-ipa';
+    fail(reason, reason === 'no-ipa' ? 'Release 里没有 .ipa' : 'IPA 读取失败');
+  }
+
+  const first = versions[0];
+  // bundleIdentifier 属于 app 层级，versions 里不需要
+  const bundleIdentifier = first.bundleIdentifier;
+  versions.forEach((v) => delete v.bundleIdentifier);
+  const name = info.name || repo.split('/')[1];
+
+  // 图标：仓库源码里的 AppIcon（找不到就用 owner 头像）
+  // 调用方传了 icon 就直接用，省掉一次探测
+  let iconURL = icon;
+  if (!iconURL) {
+    const resolved = await resolveIcon({
+      repo,
+      token,
+      branch: info && info.default_branch,
+      appName: name,
+    });
+    iconURL = resolved.url;
+  }
+  if (!iconURL) iconURL = avatarFallback(repo) || '';
+
+  const summary = String(info.description || '').trim();
+
+  const app = {
+    name,
+    bundleIdentifier,
+    developerName: info.owner && info.owner.login ? info.owner.login : repo.split('/')[0],
+    subtitle: summary || `${name} —— 来自 ${repo} 的 GitHub Release`,
+    // 应用简介：仓库 About（取不到则一句话兜底）
+    localizedDescription: plain
+      ? toPlainText(summary || `${name} —— 来自 ${repo} 的 GitHub Release`)
+      : summary || `${name} —— 来自 ${repo} 的 GitHub Release`,
+    iconURL,
+    tintColor: '1F6FEB',
+    category: 'Developer',
+    versions,
+    // 顶层字段对齐最新版本，方便客户端显示
+    version: first.version,
+    versionDate: first.date,
+    versionDescription: first.localizedDescription,
+    downloadURL: first.downloadURL,
+    size: first.size,
+  };
+
+  // bundleIdentifier 只会来自 Info.plist
+  return app;
+}
+
+// ---------- 整个源 ----------
+
+export async function buildSource(repos, opts = {}) {
+  const { token, icons = {}, sourceName, prerelease = false, plain = false, maxVersions = 3 } = opts;
+
+  const apps = [];
+  const errors = [];
+
+  // 并行但限流，避免一次打爆 GitHub 配额
+  const queue = repos.slice();
+  const workers = Array.from({ length: Math.min(4, queue.length) }, async () => {
+    while (queue.length) {
+      const repo = queue.shift();
+      try {
+        const app = await buildApp(repo, {
+          token,
+          plain,
+          prerelease,
+          maxVersions,
+          icon: icons[repo] || null,
+        });
+        if (app) {
+          app._repo = repo;
+          apps.push(app);
+        } else {
+          errors.push({ repo, error: '这个仓库的 Release 里没有带 Info.plist 的 .ipa' });
+        }
+      } catch (e) {
+        errors.push({ repo, error: String((e && e.message) || e) });
+      }
+    }
+  });
+  await Promise.all(workers);
+
+  // 保持 WATCH 里的顺序（并行构建会打乱）
+  const order = new Map(repos.map((r, i) => [r, i]));
+  apps.sort((a, b) => {
+    const ai = order.get(a._repo) ?? 1e9;
+    const bi = order.get(b._repo) ?? 1e9;
+    return ai - bi;
+  });
+  apps.forEach((a) => delete a._repo);
+
+  const src = {
+    name: sourceName || 'My Apps',
+    identifier: 'io.github.gh-source',
+    subtitle: 'GitHub Release → SideStore 应用源',
+    description:
+      '自动把 GitHub 上带 .ipa 的 Release 转成 AltStore / SideStore 源。' +
+      (errors.length ? `\n\n暂不可用：${errors.map((e) => `${e.repo}（${e.error}）`).join('；')}` : ''),
+    iconURL: 'https://avatars.githubusercontent.com/gh',
+    tintColor: '1F6FEB',
+    apps,
+    news: [],
+  };
+  return src;
+}

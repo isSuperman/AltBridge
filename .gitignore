@@ -1,0 +1,7 @@
+node_modules/
+worker.bundle.js
+.env
+env.sh
+*.log
+.DS_Store
+.wrangler/

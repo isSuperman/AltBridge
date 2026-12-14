@@ -1,0 +1,492 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>源管理</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#111;--muted:#6b7280;--line:#e5e7eb;--card:#fafafa;--accent:#1f6feb}
+@media (prefers-color-scheme:dark){:root{--bg:#111;--fg:#eee;--muted:#9aa1ab;--line:#2a2d33;--card:#1a1c20}}
+*{box-sizing:border-box}
+body{font:16px/1.6 -apple-system,system-ui,sans-serif;max-width:640px;margin:0 auto;padding:24px 18px 60px;color:var(--fg);background:var(--bg)}
+h1{font-size:22px;margin:0 0 4px}
+p.sub{color:var(--muted);font-size:14px;margin:0 0 20px}
+.card{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:16px;margin-bottom:14px}
+label{display:block;font-size:13px;color:var(--muted);margin:0 0 6px}
+textarea{font:inherit;font-size:14px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;padding:11px 13px;width:100%;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);resize:vertical;line-height:1.5}
+textarea:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:transparent}
+input{font:inherit;font-size:16px;padding:11px 13px;width:100%;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg)}
+input:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:transparent}
+.row{display:flex;gap:8px;align-items:center}
+button{font:inherit;font-size:15px;padding:10px 16px;border:0;border-radius:10px;background:var(--accent);color:#fff;cursor:pointer;white-space:nowrap}
+button:disabled{opacity:.45;cursor:default}
+button.ghost{background:var(--line);color:var(--fg);font-size:13px;padding:6px 10px}
+button.danger{background:transparent;color:#dc2626;border:1px solid #dc2626;font-size:13px;padding:6px 10px}
+.item{padding:12px 0;border-bottom:1px solid var(--line);font-size:14px}
+.item:last-child{border-bottom:0}
+.item .head{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.item .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.item .tag{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:1px 6px;flex-shrink:0}
+.item.off .name{color:var(--muted)}
+.item .ops{display:flex;gap:6px;flex-wrap:wrap}
+.item .ops button{flex:1;min-width:56px;text-align:center}
+.item.feed .ops button{flex:0 0 auto;min-width:0}
+.empty{color:var(--muted);font-size:14px;padding:14px 0;text-align:center}
+.msg{font-size:13.5px;margin-top:10px}
+.msg.err{color:#dc2626}
+.msg.ok{color:#16a34a}
+.hint{font-size:12.5px;color:var(--muted);margin-top:12px;line-height:1.6}
+code{background:var(--line);border-radius:6px;padding:2px 6px;font-size:12.5px;word-break:break-all}
+.hide{display:none}
+</style>
+
+<h1>源管理</h1>
+<p class="sub">管理这个源包含哪些 GitHub 仓库</p>
+
+<!-- 登录 -->
+<div id="login" class="card">
+  <label for="key">管理密钥</label>
+  <input id="key" type="password" placeholder="ADMIN_KEY" autocomplete="current-password">
+  <div class="row" style="margin-top:12px">
+    <button id="loginBtn">登录</button>
+  </div>
+  <div id="loginMsg" class="msg"></div>
+  <div class="hint">密钥只存在本机浏览器里，不会显示在地址栏。</div>
+</div>
+
+<!-- 管理 -->
+<div id="panel" class="hide">
+  <div class="card">
+    <label>添加仓库</label>
+    <input id="addInput" placeholder="owner/repo，或粘贴 GitHub 地址">
+    <div class="row" style="margin-top:10px">
+      <button id="addBtn">添加</button>
+      <button id="logoutBtn" class="ghost">退出登录</button>
+    </div>
+    <div id="addMsg" class="msg"></div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between;margin-bottom:6px">
+      <label style="margin:0">当前仓库（<span id="count">0</span>）</label>
+      <button id="reloadBtn" class="ghost">刷新</button>
+    </div>
+    <div id="status" class="msg"></div>
+    <div id="list"><div class="empty">加载中…</div></div>
+    <div class="hint">
+      点「隐藏」只是从源里去掉，不删记录；「上移 / 下移」调整显示顺序。<br>
+      修改后自动保存，客户端下拉刷新即可看到。
+    </div>
+  </div>
+
+  <div class="card">
+    <label>外部源</label>
+    <div class="hint" style="margin:0 0 10px">
+      直接填写别人做好的 apps.json 链接，里面所有 App 会原样并进你的源，不做二次解析。
+    </div>
+    <input id="feedInput" placeholder="https://.../altsource.json">
+    <div class="row" style="margin-top:10px">
+      <button id="feedAddBtn">添加外部源</button>
+    </div>
+    <div id="feedMsg" class="msg"></div>
+    <div id="feedList" style="margin-top:10px"></div>
+  </div>
+
+  <div class="card">
+    <label>批量导入 / 导出</label>
+    <div class="hint" style="margin:0 0 10px">
+      一行一个，可以混着写：<code>owner/repo</code>、GitHub 地址、外部源 .json 链接。
+      会按内容自动识别成仓库还是外部源。
+    </div>
+    <textarea id="importBox" rows="6" placeholder="altstoreio/AltStore&#10;https://github.com/huami1314/Facet&#10;https://raw.githubusercontent.com/xxx/yyy/main/altsource.json"></textarea>
+    <div class="row" style="margin-top:10px;flex-wrap:wrap">
+      <button id="importBtn">导入</button>
+      <button id="exportBtn" class="ghost">导出当前配置</button>
+      <button id="copyBtn" class="ghost">复制</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);margin:0">
+        <input type="checkbox" id="replaceAll" style="width:auto;margin:0">
+        替换现有配置（清空后导入）
+      </label>
+    </div>
+    <div id="importMsg" class="msg"></div>
+  </div>
+
+  <div class="card">
+    <label>源地址</label>
+    <div id="srcUrl" style="font-size:13px;word-break:break-all;color:var(--muted)">—</div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const storeKey = 'gh-source-admin-key';
+let state = { watch: [], exclude: [], feeds: [] };
+
+function msg(el, text, kind) {
+  el.textContent = text || '';
+  el.className = 'msg' + (kind ? ' ' + kind : '');
+}
+
+// 与 Worker 端 parseRepo 等价
+function parseRepo(input) {
+  if (!input) return null;
+  let v = String(input).trim();
+  if (!v) return null;
+  v = v.replace(/^git@github\.com:/i, '').replace(/^(?:https?|ssh):\/\//i, '')
+    .replace(/^[\w.-]+@/, '').replace(/^(?:www\.)?github\.com\//i, '')
+    .replace(/^\/+/, '').split(/[?#]/)[0];
+  const seg = v.split('/').filter(Boolean);
+  if (seg.length < 2) return null;
+  const owner = seg[0];
+  const repo = seg[1].replace(/\.git$/i, '');
+  if (!/^[A-Za-z0-9._-]+$/.test(owner) || !/^[A-Za-z0-9._-]+$/.test(repo)) return null;
+  if (['refresh', 'config', 'api', 'admin'].includes(owner.toLowerCase())) return null;
+  // gitlab.com/a/b 这类：owner 位置是别的域名，直接拒绝
+  if (/^[\w-]+(?:\.[\w-]+)+$/.test(owner) && /\.(?:com|org|net|io|dev|so|cn|me|app)$/i.test(owner)) return null;
+  return owner + '/' + repo;
+}
+
+// 与服务端 src/parse.mjs 规则一致，仅用于导入前预览
+const RESERVED = ['refresh', 'config', 'api', 'admin'];
+const DOMAIN_TAIL = /\.(?:com|org|net|io|dev|so|cn|me|app|xyz|top|cc|to|link|site|json)$/i;
+
+function previewImport(text) {
+  const repos = [], feeds = [], invalid = [];
+  const seenR = new Set(), seenF = new Set();
+  const addRepo = (r) => { if (r && !seenR.has(r)) { seenR.add(r); repos.push(r); } };
+  for (const raw of String(text || '').split(/[\n\r]+/)) {
+    const line = raw.replace(/^\s*(?:[-*+•·]|\d+[.)、])\s+/, '').replace(/^\s*["'`]|["'`]\s*$/g, '').trim();
+    if (!line || line.startsWith('#') || line.startsWith('//')) continue;
+    if (/^https?:\/\//i.test(line)) {
+      if (/^https?:\/\/(?:www\.)?github\.com\//i.test(line)) { const r = parseRepo(line); r ? addRepo(r) : invalid.push(line); }
+      else if (/^https?:\/\/(?:www\.)?(?:gitlab|bitbucket|gitee|codeberg)\./i.test(line)) invalid.push(line);
+      else { const u = line.split(/[?#]/)[0]; if (!seenF.has(u)) { seenF.add(u); feeds.push(u); } }
+      continue;
+    }
+    if (/^git@github\.com:/i.test(line)) { const r = parseRepo(line); r ? addRepo(r) : invalid.push(line); continue; }
+    if (/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(line)) { const r = parseRepo(line); r ? addRepo(r) : invalid.push(line); continue; }
+    if (line.includes(',') && line.split(',').every((x) => /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(x.trim()))) {
+      line.split(',').forEach((x) => addRepo(parseRepo(x.trim())));
+      continue;
+    }
+    invalid.push(line);
+  }
+  return { repos, feeds, invalid };
+}
+
+async function api(path, opts = {}) {
+  const key = localStorage.getItem(storeKey) || '';
+  const r = await fetch(path, {
+    ...opts,
+    headers: { 'x-admin-key': key, ...(opts.body ? { 'content-type': 'application/json' } : {}) },
+  });
+  if (r.status === 403) throw new Error('密钥不对或已失效');
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+  return j;
+}
+
+async function load(quiet) {
+  if (!quiet) setBusy(true, '刷新中…');
+  try {
+    const j = await api('/config');
+    state.watch = j.watch || [];
+    state.exclude = j.exclude || [];
+    state.feeds = j.feeds || [];
+    render();
+    renderFeeds();
+    if (!quiet) setBusy(false, '');
+  } catch (e) {
+    setBusy(false, '', false);
+    $('list').innerHTML = '<div class="empty">' + e.message + '</div>';
+    if (/密钥/.test(e.message)) logout();
+  }
+}
+
+let saving = false;
+
+async function save(note) {
+  if (saving) return false;
+  saving = true;
+  setBusy(true, note || '保存中…');
+  try {
+    const j = await api('/config', {
+      method: 'POST',
+      body: JSON.stringify({ watch: state.watch, exclude: state.exclude, feeds: state.feeds }),
+    });
+    state.watch = j.watch;
+    state.exclude = j.exclude;
+    state.feeds = j.feeds || [];
+    render();
+    renderFeeds();
+    setBusy(true, '已保存，正在刷新源…');
+    // 保存时后端已经重建过主源，这里再拉一次确认最终状态
+    await load(true);
+    setBusy(false, '已保存 ✓');
+    return true;
+  } catch (e) {
+    setBusy(false, '保存失败：' + e.message, true);
+    return false;
+  } finally {
+    saving = false;
+  }
+}
+
+function setBusy(busy, text, isErr) {
+  const el = $('status');
+  if (el) {
+    el.textContent = text || '';
+    el.className = 'msg' + (isErr ? ' err' : ' ok');
+  }
+  ['addBtn', 'reloadBtn'].forEach((id) => { if ($(id)) $(id).disabled = !!busy; });
+}
+
+function render() {
+  $('count').textContent = state.watch.length;
+  const list = $('list');
+  if (!state.watch.length) {
+    list.innerHTML = '<div class="empty">还没有仓库</div>';
+    return;
+  }
+  list.innerHTML = '';
+  state.watch.forEach((repo, i) => {
+    const off = state.exclude.includes(repo);
+    const row = document.createElement('div');
+    row.className = 'item' + (off ? ' off' : '');
+
+    const name = document.createElement('span');
+    name.className = 'name';
+    name.textContent = repo;
+    name.title = repo;
+
+    const ops = document.createElement('div');
+    ops.className = 'ops';
+
+    const mk = (label, fn, cls) => {
+      const b = document.createElement('button');
+      b.className = cls || 'ghost';
+      b.textContent = label;
+      b.onclick = fn;
+      return b;
+    };
+
+    ops.appendChild(mk('↑', async () => {
+      if (i === 0) return;
+      state.watch.splice(i - 1, 0, state.watch.splice(i, 1)[0]);
+      await save('正在上移…');
+    }));
+    ops.appendChild(mk('↓', async () => {
+      if (i === state.watch.length - 1) return;
+      state.watch.splice(i + 1, 0, state.watch.splice(i, 1)[0]);
+      await save('正在下移…');
+    }));
+    ops.appendChild(mk(off ? '显示' : '隐藏', async () => {
+      if (off) state.exclude = state.exclude.filter((x) => x !== repo);
+      else if (!state.exclude.includes(repo)) state.exclude.push(repo);
+      await save(off ? '正在显示…' : '正在隐藏…');
+    }));
+    ops.appendChild(mk('删除', async () => {
+      if (!confirm('从源里移除 ' + repo + '？')) return;
+      state.watch = state.watch.filter((x) => x !== repo);
+      state.exclude = state.exclude.filter((x) => x !== repo);
+      await save('正在删除…');
+    }, 'danger'));
+
+    const head = document.createElement('div');
+    head.className = 'head';
+    head.appendChild(name);
+    if (off) {
+      const tag = document.createElement('span');
+      tag.className = 'tag';
+      tag.textContent = '已隐藏';
+      head.appendChild(tag);
+    }
+    row.appendChild(head);
+    row.appendChild(ops);
+    list.appendChild(row);
+  });
+}
+
+function renderFeeds() {
+  const box = $('feedList');
+  if (!box) return;
+  if (!state.feeds.length) {
+    box.innerHTML = '<div class="empty" style="padding:6px 0">没有外部源</div>';
+    return;
+  }
+  box.innerHTML = '';
+  state.feeds.forEach((url) => {
+    const row = document.createElement('div');
+    row.className = 'item feed';
+    const head = document.createElement('div');
+    head.className = 'head';
+    const name = document.createElement('span');
+    name.className = 'name';
+    try {
+      const u = new URL(url);
+      const parts = u.pathname.split('/').filter(Boolean);
+      name.textContent = (u.hostname === 'raw.githubusercontent.com' && parts.length >= 2)
+        ? parts[0] + '/' + parts[1] + ' · ' + parts[parts.length - 1]
+        : u.hostname + (u.pathname.length < 30 ? u.pathname : '');
+    } catch {
+      name.textContent = url.length > 44 ? url.slice(0, 44) + '…' : url;
+    }
+    name.title = url;
+    head.appendChild(name);
+    const ops = document.createElement('div');
+    ops.className = 'ops';
+    const b = document.createElement('button');
+    b.className = 'danger';
+    b.textContent = '移除';
+    b.onclick = async () => {
+      if (!confirm('不再合并这个外部源？')) return;
+      state.feeds = state.feeds.filter((f) => f !== url);
+      await save('正在移除外部源…');
+    };
+    ops.appendChild(b);
+    row.appendChild(head);
+    row.appendChild(ops);
+    box.appendChild(row);
+  });
+}
+
+$('feedAddBtn').onclick = async () => {
+  const url = $('feedInput').value.trim();
+  if (!/^https?:\/\//i.test(url)) { msg($('feedMsg'), '请填写完整的 http(s) 链接', 'err'); return; }
+  if (state.feeds.includes(url)) { msg($('feedMsg'), '这个外部源已经在列表里了', 'err'); return; }
+  state.feeds.push(url);
+  if (await save('正在合并外部源…')) {
+    msg($('feedMsg'), '已添加', 'ok');
+    $('feedInput').value = '';
+  }
+};
+$('feedInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('feedAddBtn').click(); });
+
+let previewTimer = null;
+$('importBox').addEventListener('input', () => {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(() => {
+    const text = $('importBox').value.trim();
+    if (!text) { msg($('importMsg'), '', ''); return; }
+    const p = previewImport(text);
+    let m = `识别到 ${p.repos.length} 个仓库、${p.feeds.length} 个外部源`;
+    if (p.invalid.length) m += `，${p.invalid.length} 行无法识别`;
+    msg($('importMsg'), m, p.invalid.length ? 'err' : 'ok');
+  }, 200);
+});
+
+$('importBtn').onclick = async () => {
+  const text = $('importBox').value.trim();
+  if (!text) { msg($('importMsg'), '请先粘贴要导入的内容', 'err'); return; }
+  const replace = $('replaceAll').checked;
+  if (replace && !confirm('会清空现有仓库和外部源，然后导入新内容。确定？')) return;
+  $('importBtn').disabled = true;
+  setBusy(true, '正在导入…');
+  try {
+    const j = await api('/config', {
+      method: 'POST',
+      body: JSON.stringify({ text, replace }),
+    });
+    state.watch = j.watch || [];
+    state.exclude = j.exclude || [];
+    state.feeds = j.feeds || [];
+    render();
+    renderFeeds();
+    const info = j.imported || {};
+    let m = `已导入：${info.repos || 0} 个仓库、${info.feeds || 0} 个外部源`;
+    if (info.invalid && info.invalid.length) {
+      m += `；${info.invalid.length} 行无法识别：${info.invalid.slice(0, 3).join('、')}`;
+      msg($('importMsg'), m, 'err');
+    } else {
+      msg($('importMsg'), m, 'ok');
+    }
+    setBusy(true, '正在刷新源…');
+    await load(true);
+    setBusy(false, '已保存 ✓');
+  } catch (e) {
+    setBusy(false, '');
+    msg($('importMsg'), e.message, 'err');
+  } finally {
+    $('importBtn').disabled = false;
+  }
+};
+
+$('exportBtn').onclick = () => {
+  const lines = [];
+  if (state.watch.length) {
+    lines.push('# 仓库');
+    // 导出成完整地址：比 owner/repo 更容易辨认，
+    // 而且导入时也能被正确识别（识别逻辑本身支持 github.com 地址）
+    state.watch.forEach((r) => lines.push('https://github.com/' + r));
+  }
+  if (state.feeds.length) {
+    if (lines.length) lines.push('');
+    lines.push('# 外部源');
+    state.feeds.forEach((f) => lines.push(f));
+  }
+  $('importBox').value = lines.join('\n');
+  msg($('importMsg'), '已导出到上面的输入框，可直接编辑或复制', 'ok');
+};
+
+$('copyBtn').onclick = async () => {
+  const text = $('importBox').value;
+  if (!text) { msg($('importMsg'), '上面没有内容可复制', 'err'); return; }
+  try {
+    await navigator.clipboard.writeText(text);
+    msg($('importMsg'), '已复制', 'ok');
+  } catch {
+    $('importBox').select();
+    msg($('importMsg'), '请手动复制（已选中）', 'err');
+  }
+};
+
+$('loginBtn').onclick = async () => {
+  const key = $('key').value.trim();
+  if (!key) { msg($('loginMsg'), '请输入密钥', 'err'); return; }
+  localStorage.setItem(storeKey, key);
+  $('loginBtn').disabled = true;
+  try {
+    const j = await api('/config');
+    state.watch = j.watch || [];
+    state.exclude = j.exclude || [];
+    state.feeds = j.feeds || [];
+    showPanel();
+  } catch (e) {
+    localStorage.removeItem(storeKey);
+    msg($('loginMsg'), e.message, 'err');
+  } finally {
+    $('loginBtn').disabled = false;
+  }
+};
+$('key').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('loginBtn').click(); });
+
+$('addBtn').onclick = async () => {
+  const slug = parseRepo($('addInput').value);
+  if (!slug) { msg($('addMsg'), '地址格式不正确，示例：owner/repo 或 https://github.com/owner/repo', 'err'); return; }
+  if (state.watch.includes(slug)) { msg($('addMsg'), slug + ' 已经在列表里了', 'err'); return; }
+  state.watch.push(slug);
+  if (await save('正在添加…')) {
+    msg($('addMsg'), '已添加 ' + slug, 'ok');
+    $('addInput').value = '';
+  }
+};
+$('addInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('addBtn').click(); });
+
+$('reloadBtn').onclick = load;
+$('logoutBtn').onclick = logout;
+
+function showPanel() {
+  $('login').classList.add('hide');
+  $('panel').classList.remove('hide');
+  $('srcUrl').textContent = location.origin + '/';
+  render();
+  renderFeeds();
+}
+function logout() {
+  localStorage.removeItem(storeKey);
+  $('panel').classList.add('hide');
+  $('login').classList.remove('hide');
+  $('key').value = '';
+}
+
+// 已存过密钥就直接进面板
+if (localStorage.getItem(storeKey)) load().then(showPanel).catch(logout);
+</script>
