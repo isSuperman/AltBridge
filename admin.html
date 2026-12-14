@@ -52,6 +52,25 @@ details.group .card:first-child{border-top:0}
 nav.tabs{display:flex;gap:8px;margin:0 0 16px;flex-wrap:wrap}
 nav.tabs a{font-size:13px;padding:7px 12px;border-radius:999px;border:1px solid var(--line);color:var(--fg);text-decoration:none;background:var(--card)}
 nav.tabs a:hover{border-color:var(--accent);color:var(--accent)}
+/* toast（底部飘出的反馈） */
+#toasts{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;z-index:50;pointer-events:none;width:calc(100% - 36px);max-width:480px}
+.toast{background:#222;color:#fff;font-size:13.5px;padding:10px 14px;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.28);display:flex;align-items:center;gap:8px;animation:tin .18s ease-out}
+@media (prefers-color-scheme:light){.toast{background:#2d3138}}
+.toast.ok{border-left:3px solid #16a34a}
+.toast.err{border-left:3px solid #dc2626}
+.toast.info{border-left:3px solid #3b82f6}
+@keyframes tin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+/* 自定义确认框 */
+#modalMask{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;z-index:60;padding:22px}
+#modalMask.show{display:flex}
+#modalBox{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:18px;max-width:360px;width:100%;box-shadow:0 12px 40px rgba(0,0,0,.3)}
+#modalText{font-size:14.5px;line-height:1.6;margin:0 0 16px}
+#modalBox .row{justify-content:flex-end}
+/* 按钮内联转圈 */
+button .spin{display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sp .7s linear infinite;vertical-align:-2px;margin-right:6px}
+@keyframes sp{to{transform:rotate(360deg)}}
+/* 全局保存中：禁用所有操作按钮，避免连点 */
+body.saving button:not(.allow-while-saving){opacity:.5;pointer-events:none}
 /* 状态条 */
 .banner{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:14px;font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .banner.ok{border-color:#16a34a33;background:#16a34a0d}
@@ -244,6 +263,12 @@ nav.tabs a:hover{border-color:var(--accent);color:var(--accent)}
   </details>
 </div>
 
+<div id="toasts"></div>
+<div id="modalMask"><div id="modalBox">
+  <p id="modalText"></p>
+  <div class="row"><button id="modalCancel" class="ghost">取消</button><button id="modalOk" class="danger">确定</button></div>
+</div></div>
+
 <script>
 // ---- 版本探测（放在最前面）----
 // Safari 会把管理页 HTML 缓存住（服务端给了 no-store 也可能不认），
@@ -286,6 +311,43 @@ function checkVersion(j) {
 function msg(el, text, kind) {
   el.textContent = text || '';
   el.className = 'msg' + (kind ? ' ' + kind : '');
+}
+
+// ---------- 交互基础设施：toast + 确认框 ----------
+// 统一右下角/底部飘出的提示，比每个卡片底下各自一行 msg 清楚得多
+function toast(text, kind = 'info', ms = 2600) {
+  const box = $('toasts');
+  if (!box) return;
+  const el = document.createElement('div');
+  el.className = 'toast ' + kind;
+  el.textContent = text;
+  box.appendChild(el);
+  setTimeout(() => {
+    el.style.transition = 'opacity .2s';
+    el.style.opacity = '0';
+    setTimeout(() => el.remove(), 220);
+  }, ms);
+}
+
+// 自定义确认框，替代 confirm()（原生弹窗太丑，手机上也难看）
+function askConfirm(text, okLabel = '确定') {
+  return new Promise((resolve) => {
+    const mask = $('modalMask');
+    $('modalText').textContent = text;
+    $('modalOk').textContent = okLabel;
+    mask.classList.add('show');
+    const done = (v) => {
+      mask.classList.remove('show');
+      $('modalOk').onclick = null;
+      $('modalCancel').onclick = null;
+      mask.onclick = null;
+      resolve(v);
+    };
+    $('modalOk').onclick = () => done(true);
+    $('modalCancel').onclick = () => done(false);
+    mask.onclick = (e) => { if (e.target === mask) done(false); };
+    setTimeout(() => $('modalOk').focus(), 30);
+  });
 }
 
 // 与 Worker 端 parseRepo 等价
@@ -404,26 +466,56 @@ async function save(note) {
     renderName();
     renderToken();
     renderSummary();
-    setBusy(true, '已保存，正在刷新源…');
-    // 保存时后端已经重建过主源，这里再拉一次确认最终状态
+    setBusy(true, '已保存，正在刷新…');
     await load(true);
     setBusy(false, '已保存 ✓');
+    // 这里不弹 toast：具体操作（添加/删除/上移…）各自给更准确的提示，
+    // 避免出现两条「已保存」。
+    // 配置变了主源要重建（新仓库首次构建可能要几十秒）。
+    // 这里提示一下，免得用户以为没生效。
+    noticeRebuild();
     return true;
   } catch (e) {
-    setBusy(false, '保存失败：' + e.message, true);
+    setBusy(false, '', false);
+    toast('保存失败：' + e.message, 'err', 4000);
     return false;
   } finally {
     saving = false;
   }
 }
 
+// 保存后主源会在后台重建。点开源地址确认一下「是不是新的」。
+// 这里不做轮询，只是把状态写清楚。
+let rebuildNoticeTimer = null;
+function noticeRebuild() {
+  if (rebuildNoticeTimer) clearTimeout(rebuildNoticeTimer);
+  const el = $('status');
+  if (el) { el.textContent = '已保存，源正在后台重建…'; el.className = 'msg ok'; }
+  rebuildNoticeTimer = setTimeout(() => {
+    if ($('status')) { $('status').textContent = '已保存 ✓'; }
+  }, 2500);
+}
+
+// 全局保存状态：保存中禁用所有操作按钮（避免连点重复提交）
 function setBusy(busy, text, isErr) {
   const el = $('status');
   if (el) {
     el.textContent = text || '';
     el.className = 'msg' + (isErr ? ' err' : ' ok');
   }
-  ['addBtn', 'reloadBtn'].forEach((id) => { if ($(id)) $(id).disabled = !!busy; });
+  document.body.classList.toggle('saving', !!busy);
+  // 保存中：主按钮转圈 + 禁用
+  ['addBtn', 'reloadBtn'].forEach((id) => {
+    const b = $(id);
+    if (!b) return;
+    b.disabled = !!busy;
+    if (busy) {
+      if (!b.dataset.label) b.dataset.label = b.textContent;
+      b.innerHTML = '<span class="spin"></span>' + b.dataset.label;
+    } else if (b.dataset.label) {
+      b.textContent = b.dataset.label;
+    }
+  });
 }
 
 function render() {
@@ -457,20 +549,20 @@ function render() {
     ops.appendChild(mk('↑', async () => {
       if (i === 0) return;
       state.watch.splice(i - 1, 0, state.watch.splice(i, 1)[0]);
-      await save('正在上移…');
+      if (await save('正在上移…')) toast('已上移', 'ok', 1200);
     }, 'ghost arrow'));
 
     ops.appendChild(mk('↓', async () => {
       if (i === state.watch.length - 1) return;
       state.watch.splice(i + 1, 0, state.watch.splice(i, 1)[0]);
-      await save('正在下移…');
+      if (await save('正在下移…')) toast('已下移', 'ok', 1200);
     }, 'ghost arrow'));
 
     ops.appendChild(mk('删除', async () => {
-      if (!confirm('从源里移除 ' + repo + '？')) return;
+      if (!(await askConfirm('从源里移除 ' + repo + '？', '删除'))) return;
       state.watch = state.watch.filter((x) => x !== repo);
       state.exclude = state.exclude.filter((x) => x !== repo);
-      await save('正在删除…');
+      if (await save('正在删除…')) toast('已删除 ' + repo, 'ok');
     }, 'danger'));
 
     // 第一个不能上移，最后一个不能下移
@@ -512,9 +604,9 @@ function renderFeeds() {
     b.className = 'danger';
     b.textContent = '移除';
     b.onclick = async () => {
-      if (!confirm('不再合并这个外部源？')) return;
+      if (!(await askConfirm('不再合并这个外部源？', '移除'))) return;
       state.feeds = state.feeds.filter((f) => f !== url);
-      await save('正在移除外部源…');
+      if (await save('正在移除外部源…')) toast('已移除外部源', 'ok');
     };
     ops.appendChild(b);
     row.appendChild(name);
@@ -529,8 +621,9 @@ $('feedAddBtn').onclick = async () => {
   if (state.feeds.includes(url)) { msg($('feedMsg'), '这个外部源已经在列表里了', 'err'); return; }
   state.feeds.push(url);
   if (await save('正在合并外部源…')) {
-    msg($('feedMsg'), '已添加', 'ok');
+    $('feedMsg').textContent = '';
     $('feedInput').value = '';
+    toast('已添加外部源', 'ok');
   }
 };
 $('feedInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('feedAddBtn').click(); });
@@ -552,7 +645,7 @@ $('importBtn').onclick = async () => {
   const text = $('importBox').value.trim();
   if (!text) { msg($('importMsg'), '请先粘贴要导入的内容', 'err'); return; }
   const replace = $('replaceAll').checked;
-  if (replace && !confirm('会清空现有仓库和外部源，然后导入新内容。确定？')) return;
+  if (replace && !(await askConfirm('会清空现有仓库和外部源，然后导入新内容。确定？', '清空并导入'))) return;
   $('importBtn').disabled = true;
   setBusy(true, '正在导入…');
   try {
@@ -635,19 +728,19 @@ $('nameSaveBtn').onclick = async () => {
   if (!v) { msg($('nameMsg'), '源名称不能为空', 'err'); return; }
   state.name = v;
   state.prerelease = $('preInput').checked;
-  if (await save('正在保存源设置…')) msg($('nameMsg'), '已保存', 'ok');
+  if (await save('正在保存源设置…')) { msg($('nameMsg'), '已保存', 'ok'); toast('源设置已保存', 'ok'); }
 };
 $('preInput').onchange = () => {
   state.prerelease = $('preInput').checked;
   state.name = $('nameInput').value.trim() || state.name;
-  save('正在保存源设置…').then((ok) => { if (ok) msg($('nameMsg'), '已保存', 'ok'); });
+  save('正在保存源设置…').then((ok) => { if (ok) { msg($('nameMsg'), '已保存', 'ok'); toast('源设置已保存', 'ok'); } });
 };
 $('nameResetBtn').onclick = async () => {
   const d = (state.defaults && state.defaults.name) || 'My Apps';
   $('nameInput').value = d;
   state.name = d;
   state.prerelease = (state.defaults && state.defaults.prerelease) || false;
-  if (await save('正在恢复默认…')) msg($('nameMsg'), '已恢复默认', 'ok');
+  if (await save('正在恢复默认…')) { msg($('nameMsg'), '已恢复默认', 'ok'); toast('已恢复默认', 'ok'); }
 };
 $('nameInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('nameSaveBtn').click(); });
 
@@ -679,6 +772,7 @@ async function applyToken(value, note) {
     $('tokenInput').value = '';
     renderToken();
     setBusy(false, '已保存 ✓');
+    toast(value ? 'Token 已保存' : 'Token 已清除', 'ok');
   } catch (e) {
     setBusy(false, '保存失败：' + e.message, true);
   } finally {
@@ -694,8 +788,8 @@ $('tokenSaveBtn').onclick = () => {
   }
   applyToken(v, '正在校验并保存…');
 };
-$('tokenClearBtn').onclick = () => {
-  if (!confirm('清除已保存的 token？清除后会回到匿名额度（每小时 60 次）。')) return;
+$('tokenClearBtn').onclick = async () => {
+  if (!(await askConfirm('清除已保存的 token？清除后会回到匿名额度（每小时 60 次）。', '清除'))) return;
   applyToken('', '正在清除…');
 };
 $('tokenInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('tokenSaveBtn').click(); });
@@ -719,12 +813,12 @@ $('ttlSaveBtn').onclick = async () => {
   if (!Number.isFinite(n) || n < 30) { msg($('ttlMsg'), '最少 30 秒', 'err'); return; }
   if (n > 86400) { msg($('ttlMsg'), '最多 86400 秒（1 天）', 'err'); return; }
   state.ttl = Math.round(n);
-  if (await save('正在保存刷新间隔…')) msg($('ttlMsg'), '已保存：每 ' + fmtTtl(state.ttl) + ' 刷新一次', 'ok');
+  if (await save('正在保存刷新间隔…')) { msg($('ttlMsg'), '已保存：每 ' + fmtTtl(state.ttl) + ' 刷新一次', 'ok'); toast('刷新间隔已更新', 'ok'); }
 };
 $('ttlResetBtn').onclick = async () => {
   state.ttl = (state.defaults && state.defaults.ttl) || 600;
   $('ttlInput').value = state.ttl;
-  if (await save('正在恢复默认…')) msg($('ttlMsg'), '已恢复默认：每 ' + fmtTtl(state.ttl) + ' 刷新一次', 'ok');
+  if (await save('正在恢复默认…')) { msg($('ttlMsg'), '已恢复默认：每 ' + fmtTtl(state.ttl) + ' 刷新一次', 'ok'); toast('已恢复默认', 'ok'); }
 };
 $('ttlInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('ttlSaveBtn').click(); });
 document.querySelectorAll('[data-ttl]').forEach((b) => {
@@ -746,6 +840,7 @@ async function applyProxy(value) {
   // 换镜像会让所有缓存失效，后端会重建，稍等一会
   if (await save(next ? '正在切换镜像，重建缓存…' : '正在关闭镜像…')) {
     msg($('proxyMsg'), next ? '已启用：' + next : '已关闭镜像', 'ok');
+    toast(next ? '镜像已启用' : '已关闭镜像', 'ok');
   }
 }
 
@@ -822,8 +917,9 @@ $('addBtn').onclick = async () => {
   if (state.watch.includes(slug)) { msg($('addMsg'), slug + ' 已经在列表里了', 'err'); return; }
   state.watch.push(slug);
   if (await save('正在添加…')) {
-    msg($('addMsg'), '已添加 ' + slug, 'ok');
+    $('addMsg').textContent = '';
     $('addInput').value = '';
+    toast('已添加 ' + slug, 'ok');
   }
 };
 $('addInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('addBtn').click(); });
