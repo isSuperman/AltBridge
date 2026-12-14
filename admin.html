@@ -124,14 +124,15 @@ body.saving button:not(.allow-while-saving){opacity:.5;pointer-events:none}
   <div class="card">
     <div class="row" style="justify-content:space-between;margin-bottom:6px">
       <label style="margin:0">当前仓库（<span id="count">0</span>）</label>
-      <button id="refreshSrcBtn" class="ghost" title="绕过缓存，立刻重新构建源">立即刷新源</button>
-      <button id="reloadBtn" class="ghost">刷新</button>
+      <button id="refreshSrcBtn" class="ghost" title="绕过缓存，立刻重新构建源">重建源</button>
+      <button id="reloadBtn" class="ghost" title="重新读取管理页的数据">重新加载</button>
     </div>
     <div id="status" class="msg"></div>
     <div id="list"><div class="empty">加载中…</div></div>
     <div class="hint">
       「↑ / ↓」调整在源里的显示顺序；「删除」会从配置里移除这个仓库。<br>
-      修改后自动保存，客户端下拉刷新即可看到。
+      修改后自动保存，客户端下拉刷新即可看到。<br>
+      「重建源」是绕过缓存立刻重新拉 GitHub（一般不用点，缓存过期会自动重建）。
     </div>
   </div>
 
