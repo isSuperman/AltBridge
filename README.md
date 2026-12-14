@@ -30,7 +30,21 @@ docker compose up -d --build
 首次启动会自动生成管理密钥，存在 `/data/admin.key`，重启不变。
 想固定密钥就自己设 `ADMIN_KEY`。
 
-### 2. 离线导出（群晖 / NAS）
+### 2. 用 CircleCI 云构建（GitHub Actions 额度用完时）
+
+仓库带了 `.circleci/config.yml`，由 CircleCI 构建镜像并**上传到 GitHub Release**，
+你在群晖直接下载 tar 即可（Release 不消耗 Actions 额度）。
+
+触发方式（普通 push 不会构建，省钱）：
+
+- **打 tag**：`git tag v2.0.0 && git push origin v2.0.0`
+- 或 CircleCI 网页点 **Run pipeline** → 把参数 `build` 设为 `true`
+
+产物在 Release 页面的附件：`altbridge-amd64.tar`（约 170MB）。
+
+需要在 CircleCI 项目设置里配环境变量 `GITHUB_TOKEN`（GitHub 个人访问令牌）。
+
+### 3. 离线导出（群晖 / NAS）
 
 ```bash
 ./export-image.sh          # 构建 linux/amd64 并导出 altbridge-amd64.tar
@@ -50,7 +64,7 @@ docker run -d --name altbridge \
   altbridge:amd64
 ```
 
-### 3. 环境变量
+### 4. 环境变量
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
