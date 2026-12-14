@@ -1,0 +1,51 @@
+# Dockerfile — AltBridge 自托管版
+#
+# 单容器、纯 Node，无需数据库和外部缓存。
+# 构建：docker build -t altbridge .
+# 运行：docker run -d -p 8080:8080 -v altbridge-data:/data altbridge
+#
+# 采用多阶段构建：先装依赖并打包，最终镜像只留运行时文件。
+
+# ---------- 构建阶段 ----------
+FROM node:22-alpine AS build
+WORKDIR /app
+
+# 唯一依赖 bplist-parser（纯 JS）会被 esbuild 整个内联，
+# 所以最终镜像里不需要 node_modules
+COPY package.json ./
+RUN npm install --no-audit --no-fund
+
+COPY worker.js admin.html bundle.sh build-node.sh ./
+COPY src ./src
+COPY stubs ./stubs
+COPY server ./server
+
+# 用 build-node.sh 打单文件，构建参数只在一处定义。
+# 注意 Node 构建不能用 --alias:node:fs=./stubs/empty-fs.mjs，
+# 那个是给 Cloudflare Worker 用的（Worker 没有 fs），Node 侧需要真实 fs。
+RUN ESBUILD=./node_modules/.bin/esbuild ./build-node.sh
+
+# ---------- 运行阶段 ----------
+FROM node:22-alpine
+WORKDIR /app
+
+# 时区，日志时间更直观
+ENV TZ=Asia/Shanghai \
+    NODE_ENV=production \
+    PORT=8080 \
+    DATA_DIR=/data
+
+# 用非 root 运行；/data 预先建好并授权
+RUN mkdir -p /data && chown -R node:node /data
+
+COPY --from=build --chown=node:node /app/altbridge.mjs /app/altbridge.mjs
+
+USER node
+VOLUME ["/data"]
+EXPOSE 8080
+
+# 健康检查：管理页返回 200 即视为存活
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/admin').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+
+CMD ["node", "/app/altbridge.mjs"]

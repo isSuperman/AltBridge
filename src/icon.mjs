@@ -6,6 +6,8 @@
 // 实测 70~170ms CPU，而免费版 Worker 单次只有 10ms，在线做必然报 1102。
 // 仓库源码里那份是标准 PNG，可以直接给客户端引用，不用下载、不用转存。
 
+import { proxify } from './proxy.mjs';
+
 const UA = { 'user-agent': 'gh-source/1.0' };
 
 // mac 端 / 扩展 / 依赖目录里的 AppIcon 不是这个 App 的图标
@@ -79,13 +81,14 @@ export function avatarFallback(repo) {
  * 总入口：仓库图标 → 头像。
  * 返回 { url, source }，source ∈ 'repo' | 'avatar'。
  */
-export async function resolveIcon({ repo, token, branch, appName }) {
+export async function resolveIcon({ repo, token, branch, appName, proxy = '' }) {
   try {
     const b = branch || 'main';
     const tree = await fetchTree(repo, b, token);
     const hit = tree ? pickTreeIcon(tree, appName) : null;
     const url = hit ? rawIconURL(repo, b, hit.path) : null;
-    if (url) return { url, source: 'repo' };
+    // 图标地址可以套镜像，让客户端也能加速加载
+    if (url) return { url: proxify(url, proxy), source: 'repo' };
   } catch (e) {
     // 仓库太大被截断、限流、或没有 tree：都走头像
     return { url: avatarFallback(repo), source: 'avatar', err: String(e && e.message || e) };

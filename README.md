@@ -1,32 +1,120 @@
 # AltBridge — GitHub Release → AltStore/SideStore 源
 
-把 GitHub 仓库的 Release 转成 AltStore / SideStore 可直接添加的应用源，跑在 Cloudflare Workers 上。
+把 GitHub 仓库的 Release 自动转成 AltStore / SideStore 应用源。
 
-> 仓库曾用名 `gh-source`，线上 Worker 名称仍是 `gh-source`（改名会导致已有部署失效）。
+**两种部署方式，同一份代码：**
+
+| 方式 | 适用 | 入口 |
+|---|---|---|
+| **Docker（推荐）** | 群晖 / NAS / 自己的服务器 | `server/node-server.mjs` |
+| Cloudflare Worker（旧） | 不想维护服务器 | `worker.js` |
+
+业务代码只有一份（`worker.js` + `src/`），区别只在外层：
+Worker 由 Cloudflare 调用 `fetch(request, env, ctx)`，Docker 版则用 Node 内置 `http`
+构造同样的对象再调同一个函数。缓存层的 `env.CACHE` 在 Worker 上是 KV，
+在 Docker 版是本地文件（`server/kv.mjs`），接口完全一致。
+
+---
+
+## Docker 部署
+
+### 1. 直接构建运行
+
+```bash
+cd appsource
+docker compose up -d --build
+```
+
+访问 `http://<你的IP>:8080/admin`，用日志里打印的密钥登录。
+
+首次启动会自动生成管理密钥，存在 `/data/admin.key`，重启不变。
+想固定密钥就自己设 `ADMIN_KEY`。
+
+### 2. 离线导出（群晖 / NAS）
+
+```bash
+./export-image.sh          # 构建 linux/amd64 并导出 altbridge-amd64.tar
+./export-image.sh both     # amd64 + arm64 都导出
+```
+
+群晖导入：**Docker 套件 → 映像 → 新增 → 从文件添加** → 选 tar。
+或命令行 `docker load -i altbridge-amd64.tar`，然后：
+
+```bash
+docker run -d --name altbridge \
+  -p 8080:8080 \
+  -v altbridge-data:/data \
+  -e GH_TOKEN=ghp_xxxx \
+  -e TZ=Asia/Shanghai \
+  --restart unless-stopped \
+  altbridge:amd64
+```
+
+### 3. 环境变量
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `PORT` | `8080` | 监听端口 |
+| `ADMIN_KEY` | 自动生成 | 管理页密钥，不设则生成并存入 `/data/admin.key` |
+| `GH_TOKEN` | 空 | **强烈建议填**。不填受每小时 60 次匿名限额 |
+| `SOURCE_NAME` | `My Apps` | 源名称，显示在 AltStore 里 |
+| `WATCH` | 空 | 首次启动的仓库列表，之后以管理页为准 |
+| `PROXY` | 空 | GitHub 镜像前缀，如 `https://gh-proxy.com/` |
+| `DATA_DIR` | `/data` | 配置与缓存目录（挂载卷） |
+| `CACHE_TTL` | `600` | 主源缓存秒数 |
+
+数据都在 `/data`：`admin.key` 是密钥，`cache/` 是缓存，删了只会重新拉一次。
+
+---
+
+## Cloudflare Worker（可选，过渡用）
+
+```bash
+cd appsource && ./bundle.sh     # → worker.bundle.js
+```
+
+绑定：KV 变量名 `CACHE`；环境变量 `ADMIN_KEY`、`GH_TOKEN`、`SOURCE_NAME`、`WATCH`。
+上传后访问 `/` 是源，`/admin` 是管理页。
+
+---
 
 ## 目录
 
 ```
 appsource/
-  worker.js            Worker 主体（路由 / 缓存 / config 接口）
+  worker.js            业务主体（路由 / 缓存 / config 接口）—— 两种部署共用
+  server/
+    node-server.mjs    Node HTTP 服务器（Docker 入口）
+    kv.mjs             用本地文件实现的 KV 兼容层
+    worker-entry.mjs   统一入口
   src/source.mjs       buildApp / buildSource
   src/icon.mjs         图标：仓库源码 AppIcon → owner 头像
   src/ipa.mjs          远程 IPA 精准读取（ZIP 中央目录 + Range）
   src/bplist.mjs       plist 解析封装
   src/buffer.mjs       Workers 用的精简 Buffer（见「坑 3」）
   src/desc.mjs         Markdown / 纯文本描述处理
-  src/watch.mjs        WATCH / EXCLUDE 列表读写
-  stubs/empty-fs.mjs   bplist-parser 的 node:fs 打桩
-  bundle.sh            打包成单文件 worker.bundle.js
+  src/feeds.mjs        外部源（apps.json）合并
+  src/parse.mjs        批量导入识别
+  src/proxy.mjs        GitHub 镜像加速
+  src/watch.mjs        WATCH / EXCLUDE / feeds / proxy 读写
+  stubs/empty-fs.mjs   bplist-parser 的 node:fs 打桩（仅 Worker 构建用）
+  bundle.sh            打 Worker 单文件 worker.bundle.js
+  build-node.sh        打 Node 单文件 altbridge.mjs
+  Dockerfile           多阶段构建
+  docker-compose.yml   一键起服务
+  export-image.sh      构建并导出镜像 tar
 ```
 
 ## 构建
 
 ```bash
-cd appsource && ./bundle.sh     # → worker.bundle.js（约 43KB）
+./bundle.sh        # Cloudflare Worker → worker.bundle.js
+./build-node.sh    # Node / Docker      → altbridge.mjs
 ```
 
-Cloudflare 只能上传单文件 ESM，所以用 esbuild 打成单文件。
+**注意两者不能混用构建参数**：Worker 没有 `fs`，需要
+`--alias:node:fs=./stubs/empty-fs.mjs`；Docker 版必须用**真实 fs**
+（缓存要落盘），加了这个 alias 会报 `mkdirSync is not a function`。
 
 ## 图标策略（2026-12-14）
 

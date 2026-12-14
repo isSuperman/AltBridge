@@ -8,12 +8,14 @@
 //   重新构建一遍既费 CPU、费子请求，还可能因为上游写法差异丢信息。
 //   原样合并最省、最稳。
 
+import { fetchGithub } from './proxy.mjs';
+
 const UA = { 'user-agent': 'gh-source/1.0' };
 const TTL = 600;          // 外部源整体缓存 10 分钟
 const MAX_BYTES = 2 * 1024 * 1024;  // 单个源上限 2MB，防止拉爆
 
 /** 拉一个外部源，返回 { apps, meta } 或 { error } */
-export async function fetchFeed(url, cache) {
+export async function fetchFeed(url, cache, proxy = '') {
   const key = `feed:${url}`;
   if (cache) {
     try {
@@ -30,7 +32,8 @@ export async function fetchFeed(url, cache) {
 
   let out;
   try {
-    const r = await fetch(url, { headers: UA, redirect: 'follow' });
+    // 外部源大多在 raw.githubusercontent.com，走镜像能明显加速
+    const r = await fetchGithub(url, { headers: UA, redirect: 'follow' }, proxy);
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const text = await r.text();
     if (text.length > MAX_BYTES) throw new Error('源太大（超过 2MB）');

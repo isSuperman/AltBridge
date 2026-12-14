@@ -110,6 +110,27 @@ code{background:var(--line);border-radius:6px;padding:2px 6px;font-size:12.5px;w
   </div>
 
   <div class="card">
+    <label>GitHub 镜像加速</label>
+    <div class="hint" style="margin:0 0 10px">
+      填一个代理前缀（如 <code>https://gh-proxy.com/</code>），下载 IPA 和图标会走它。
+      只在所选镜像可用时生效，失败会自动回退直连。
+      <br>API 请求（api.github.com）<b>不会</b>走镜像，避免把 token 交给第三方。
+    </div>
+    <input id="proxyInput" placeholder="https://gh-proxy.com/  （留空 = 直连）">
+    <div class="row" style="margin-top:10px;flex-wrap:wrap">
+      <button id="proxySaveBtn">保存</button>
+      <button id="proxyTestBtn" class="ghost">测速</button>
+      <button id="proxyOffBtn" class="ghost">关闭镜像</button>
+    </div>
+    <div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px">
+      <button class="ghost" data-preset="https://gh-proxy.com/">gh-proxy.com</button>
+      <button class="ghost" data-preset="https://ghproxy.net/">ghproxy.net</button>
+      <button class="ghost" data-preset="https://ghfast.top/">ghfast.top</button>
+    </div>
+    <div id="proxyMsg" class="msg"></div>
+  </div>
+
+  <div class="card">
     <label>源地址</label>
     <div id="srcUrl" style="font-size:13px;word-break:break-all;color:var(--muted)">—</div>
   </div>
@@ -118,7 +139,7 @@ code{background:var(--line);border-radius:6px;padding:2px 6px;font-size:12.5px;w
 <script>
 const $ = (id) => document.getElementById(id);
 const storeKey = 'gh-source-admin-key';
-let state = { watch: [], exclude: [], feeds: [] };
+let state = { watch: [], exclude: [], feeds: [], proxy: '' };
 
 function msg(el, text, kind) {
   el.textContent = text || '';
@@ -191,8 +212,10 @@ async function load(quiet) {
     state.watch = j.watch || [];
     state.exclude = j.exclude || [];
     state.feeds = j.feeds || [];
+    state.proxy = j.proxy || '';
     render();
     renderFeeds();
+    renderProxy();
     if (!quiet) setBusy(false, '');
   } catch (e) {
     setBusy(false, '', false);
@@ -210,13 +233,15 @@ async function save(note) {
   try {
     const j = await api('/config', {
       method: 'POST',
-      body: JSON.stringify({ watch: state.watch, exclude: state.exclude, feeds: state.feeds }),
+      body: JSON.stringify({ watch: state.watch, exclude: state.exclude, feeds: state.feeds, proxy: state.proxy }),
     });
     state.watch = j.watch;
     state.exclude = j.exclude;
     state.feeds = j.feeds || [];
+    state.proxy = j.proxy || '';
     render();
     renderFeeds();
+    renderProxy();
     setBusy(true, '已保存，正在刷新源…');
     // 保存时后端已经重建过主源，这里再拉一次确认最终状态
     await load(true);
@@ -438,6 +463,66 @@ $('copyBtn').onclick = async () => {
   }
 };
 
+function renderProxy() {
+  const el = $('proxyInput');
+  if (!el) return;
+  el.value = state.proxy || '';
+  msg($('proxyMsg'), state.proxy ? '当前：' + state.proxy : '当前：直连（未使用镜像）', state.proxy ? 'ok' : '');
+}
+
+function normProxy(v) {
+  let p = String(v || '').trim();
+  if (!p) return '';
+  if (!/^https?:\/\//i.test(p)) p = 'https://' + p;
+  if (!p.endsWith('/')) p += '/';
+  return p;
+}
+
+async function applyProxy(value) {
+  const next = normProxy(value);
+  if (next === (state.proxy || '')) { renderProxy(); return; }
+  state.proxy = next;
+  // 换镜像会让所有缓存失效，后端会重建，稍等一会
+  if (await save(next ? '正在切换镜像，重建缓存…' : '正在关闭镜像…')) {
+    msg($('proxyMsg'), next ? '已启用：' + next : '已关闭镜像', 'ok');
+  }
+}
+
+$('proxyTestBtn').onclick = async () => {
+  const prefix = normProxy($('proxyInput').value);
+  if (!prefix) { msg($('proxyMsg'), '先填写要测的镜像地址', 'err'); return; }
+  $('proxyTestBtn').disabled = true;
+  msg($('proxyMsg'), '测速中（约 10 秒）…', '');
+  try {
+    const r = await fetch('/proxy-test?url=' + encodeURIComponent(prefix), {
+      headers: { 'x-admin-key': localStorage.getItem(storeKey) || '' },
+    });
+    const j = await r.json();
+    if (j.error) { msg($('proxyMsg'), j.error, 'err'); return; }
+    const d = j.direct || {}, p = j.proxied || {};
+    const text = {
+      faster: '镜像更快，建议启用',
+      slower: '镜像更慢，建议保持直连',
+      similar: '速度差不多',
+      'mirror-failed': '镜像不可用，已自动回退直连',
+      'mirror-only': '直连失败，镜像可用',
+    }[j.verdict] || '';
+    const line = `直连 ${d.ms ?? '-'}ms ｜ 镜像 ${p.ms ?? '-'}ms → ${text}`;
+    msg($('proxyMsg'), line, j.verdict === 'faster' || j.verdict === 'mirror-only' ? 'ok' : 'err');
+  } catch (e) {
+    msg($('proxyMsg'), '测速失败：' + e.message, 'err');
+  } finally {
+    $('proxyTestBtn').disabled = false;
+  }
+};
+
+$('proxySaveBtn').onclick = () => applyProxy($('proxyInput').value);
+$('proxyOffBtn').onclick = () => applyProxy('');
+$('proxyInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('proxySaveBtn').click(); });
+document.querySelectorAll('[data-preset]').forEach((b) => {
+  b.onclick = () => { $('proxyInput').value = b.dataset.preset; applyProxy(b.dataset.preset); };
+});
+
 $('loginBtn').onclick = async () => {
   const key = $('key').value.trim();
   if (!key) { msg($('loginMsg'), '请输入密钥', 'err'); return; }
@@ -448,6 +533,7 @@ $('loginBtn').onclick = async () => {
     state.watch = j.watch || [];
     state.exclude = j.exclude || [];
     state.feeds = j.feeds || [];
+    state.proxy = j.proxy || '';
     showPanel();
   } catch (e) {
     localStorage.removeItem(storeKey);
@@ -479,6 +565,7 @@ function showPanel() {
   $('srcUrl').textContent = location.origin + '/';
   render();
   renderFeeds();
+  renderProxy();
 }
 function logout() {
   localStorage.removeItem(storeKey);

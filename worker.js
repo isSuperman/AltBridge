@@ -1,7 +1,8 @@
 import { buildSource, buildApp, findIcon, fallbackIcon } from './src/source.mjs';
-import { getWatch, getExclude, setWatch, setExclude, getFeeds, setFeeds } from './src/watch.mjs';
+import { getWatch, getExclude, setWatch, setExclude, getFeeds, setFeeds, getProxy, setProxy } from './src/watch.mjs';
 import { fetchFeed, mergeFeeds } from './src/feeds.mjs';
 import { parseImport } from './src/parse.mjs';
+import { normalizePrefix, benchMirror } from './src/proxy.mjs';
 import { ADMIN_HTML } from './src/admin.mjs';
 // worker.js — GitHub Release → AltStore/SideStore 源，跑在 Cloudflare Workers
 // 部署后：
@@ -61,7 +62,7 @@ const REPO_FIXED_COST = 3;  // repo + releases + tree
 const COST_PER_VERSION = 2; // 每个版本读 IPA 要 2 个请求
 const MAX_VERSIONS = 1;     // 只要最新版
 
-async function buildOne(repo, env, plain, force, maxVersions = MAX_VERSIONS) {
+async function buildOne(repo, env, plain, force, maxVersions = MAX_VERSIONS, proxy = '') {
   const key = `repo:${repo}:${plain ? 'plain' : 'md'}:${env.INCLUDE_PRERELEASE || ''}:v${MAX_VERSIONS}`;
   if (env.CACHE && !force) {
     const hit = await env.CACHE.get(key);
@@ -82,6 +83,7 @@ async function buildOne(repo, env, plain, force, maxVersions = MAX_VERSIONS) {
       plain,
       prerelease: env.INCLUDE_PRERELEASE === '1',
       maxVersions: Math.max(1, maxVersions),
+      proxy,
     });
     if (!app) {
       return { error: '这个仓库没有可用的安装包', cost: REPO_FIXED_COST + COST_PER_VERSION };
@@ -144,11 +146,12 @@ async function build(repos, env, opts = {}) {
 
   // 先拉外部源：每个只花 1 个子请求（缓存命中 0 个），
   // 必须排在仓库构建之前，否则仓库把预算吃光，外部源全部失败。
+  const proxy = normalizePrefix(opts.proxy || (await getProxy(env)));
   let feedResults = [];
   if (!opts.skipFeeds) {
     const feedList = await getFeeds(env);
     if (feedList.length) {
-      feedResults = await Promise.all(feedList.map((u) => fetchFeed(u, env.CACHE)));
+      feedResults = await Promise.all(feedList.map((u) => fetchFeed(u, env.CACHE, proxy)));
     }
   }
 
@@ -167,7 +170,7 @@ async function build(repos, env, opts = {}) {
       results[i] = { deferred: true };
       continue;
     }
-    const r = await buildOne(repo, env, plain, force);
+    const r = await buildOne(repo, env, plain, force, MAX_VERSIONS, proxy);
     budget -= (r && r.cost) || need;
     results[i] = r;
   }
@@ -241,6 +244,46 @@ export default {
       });
     }
 
+    // ---------- 镜像测速：/proxy-test?key=K&url=<前缀> ----------
+    // 用真实的 IPA 地址分别走镜像和直连，告诉用户哪个更快
+    if (path === 'proxy-test') {
+      const K = env.ADMIN_KEY;
+      const given = request.headers.get('x-admin-key') || url.searchParams.get('key') || '';
+      if (!K || given !== K) {
+        return new Response(JSON.stringify({ error: '需要 ADMIN_KEY' }), { status: 403, headers: cors });
+      }
+      const prefix = normalizePrefix(url.searchParams.get('url') || '');
+      // 找一个带 ipa 的仓库当测试目标（优先最新发布的）
+      let target = '';
+      let targetSize = 0;
+      try {
+        const w = await getWatch(env);
+        for (const repo of [...w].reverse().slice(0, 5)) {
+          const rels = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=1`, {
+            headers: { 'user-agent': 'gh-source/1.0', accept: 'application/vnd.github+json',
+              ...(env.GH_TOKEN ? { authorization: `bearer ${env.GH_TOKEN}` } : {}) },
+          }).then((r) => (r.ok ? r.json() : [])).catch(() => []);
+          const rel = (rels || []).find((x) => x.assets?.some((a) => a.name.endsWith('.ipa')));
+          if (rel) {
+            const ipa = rel.assets.find((a) => a.name.endsWith('.ipa'));
+            target = ipa.browser_download_url;
+            targetSize = ipa.size;
+            break;
+          }
+        }
+      } catch {}
+      if (!target) {
+        return new Response(JSON.stringify({ error: '没有可用于测速的仓库（需要带 .ipa 的 Release）' }),
+          { status: 400, headers: cors });
+      }
+      // 只取尾部 128KB，和实际读 IPA 的方式一致。
+      // 注意必须用 start-end 的显式范围：很多镜像不支持 bytes=-N（从末尾取），会返回 501
+      const start = Math.max(0, targetSize - 131072);
+      const range = `bytes=${start}-${targetSize - 1}`;
+      const res = await benchMirror(prefix, target, { headers: { 'user-agent': 'gh-source', range } }, 9000);
+      return new Response(JSON.stringify({ prefix, target, ...res }, null, 2), { headers: cors });
+    }
+
     // ---------- 运行时配置：/config?key=<ADMIN_KEY> 增删改列表 ----------
     // GET  /config?key=K                                   查看当前列表
     // GET  /config?key=K&op=add|del|exclude|unexclude|set&repo=owner/repo[,...]
@@ -256,10 +299,12 @@ export default {
       let watch = await getWatch(env);
       let exclude = await getExclude(env);
       let feeds = await getFeeds(env);
+      let proxy = normalizePrefix(await getProxy(env));
       // 保存前先记下旧值，用于「只删真正变化的缓存」
       const oldWatch = [...watch];
       const oldExclude = [...exclude];
       const oldFeeds = [...feeds];
+      const oldProxy = proxy;
       let imported = null;
       let op = url.searchParams.get('op') || 'list';
 
@@ -270,6 +315,7 @@ export default {
         if (Array.isArray(body.watch)) watch = body.watch.map((s) => String(s).trim()).filter(Boolean);
         if (Array.isArray(body.exclude)) exclude = body.exclude.map((s) => String(s).trim()).filter(Boolean);
         if (Array.isArray(body.feeds)) feeds = body.feeds.map((s) => String(s).trim()).filter(Boolean);
+        if (typeof body.proxy === 'string') proxy = normalizePrefix(body.proxy);
         // 批量导入：body.text 是一段混合文本，自动拆成仓库 + 外部源
         if (typeof body.text === 'string' && body.text.trim()) {
           const parsed = parseImport(body.text);
@@ -298,6 +344,8 @@ export default {
         const feedUrl = url.searchParams.get('feed') || '';
         if (op === 'feed-add' && feedUrl) feeds = [...new Set([...feeds, feedUrl])];
         if (op === 'feed-del' && feedUrl) feeds = feeds.filter((f) => f !== feedUrl);
+        // 镜像前缀：op=proxy&url=<前缀>（url 为空即关闭镜像）
+        if (op === 'proxy') proxy = normalizePrefix(url.searchParams.get('url') || '');
         // 上移/下移：op=up|down&repo=a/b
         const one = items[0];
         if ((op === 'up' || op === 'down') && one) {
@@ -313,6 +361,8 @@ export default {
         await setWatch(env, watch);
         await setExclude(env, exclude);
         await setFeeds(env, feeds);
+        // 先存镜像前缀：下面的重建会读它，顺序反了就会用旧镜像重建
+        await setProxy(env, proxy);
         // 精确清理：只删真正受影响的键，不再 list 全表。
         //
         // 为什么能这么省：
@@ -323,8 +373,23 @@ export default {
         //   - 外部源缓存键是 feed:<url>，只有被移除的才需要删。
         //
         // 免费版每天写入/删除/列出合计只有 1000 次，这样改一次配置通常只动 1~3 个键。
+        // 镜像前缀变了：所有缓存都必须作废，否则旧的直连结果会一直命中，
+        // 看起来像「改了镜像没生效」。这一步需要 list 一次，只在换镜像时发生。
+        const proxyChanged = oldProxy !== proxy;
         const removed = oldWatch.filter((r) => !watch.includes(r));
         const toDelete = [];
+
+        if (proxyChanged && env.CACHE) {
+          try {
+            const all = await env.CACHE.list({ limit: 1000 });
+            for (const k of all.keys) {
+              const n = k.name;
+              if (n.startsWith('repo:') || n.startsWith('feed:') || n.startsWith('src:')) {
+                toDelete.push(n);
+              }
+            }
+          } catch {}
+        }
 
         for (const repo of removed) {
           // 仓库被移除：清掉它的单仓库缓存（两种模式 + 带不带 prerelease）
@@ -350,7 +415,8 @@ export default {
         const visible = watch.filter((r) => !exclude.includes(r));
         if (visible.length || feeds.length) {
           try {
-            const src = await build(visible, env, {});
+            // 明确把新镜像传进去，不依赖 KV 读取
+            const src = await build(visible, env, { proxy });
             // 只缓存完整结果：预算不够被推迟的仓库下次请求会补上
             if (src._incomplete !== true) {
               delete src._incomplete;
@@ -369,7 +435,7 @@ export default {
         }
       }
       return new Response(JSON.stringify({
-        op, watch, exclude, feeds,
+        op, watch, exclude, feeds, proxy,
         imported: imported || undefined,
       }, null, 2), { headers: cors });
     }

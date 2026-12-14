@@ -9,7 +9,6 @@
 set -e
 cd "$(dirname "$0")"
 
-# 依赖：npm i bplist-parser esbuild
 # bplist-parser 是 CommonJS，用 esbuild 的 resolve 直接打进去
 esbuild worker.js \
   --bundle \

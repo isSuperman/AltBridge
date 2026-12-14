@@ -65,7 +65,7 @@ function versionDescription(releaseBody, appName, plain) {
  * 返回 null 表示「这个仓库里没有任何可安装的 .ipa」。
  */
 export async function buildApp(repo, opts = {}) {
-  const { token, plain = false, prerelease = false, maxVersions = 3, icon = null } = opts;
+  const { token, plain = false, prerelease = false, maxVersions = 3, icon = null, proxy = '' } = opts;
 
   let info;
   try {
@@ -104,8 +104,8 @@ export async function buildApp(repo, opts = {}) {
     let meta = null;
     try {
       // 中央目录只读一次：Info.plist 和图标共用
-      const entries = await readCentralDirectory(ipa.browser_download_url, ghHeaders(token), ipa.size);
-      const got = await readInfoPlist(ipa.browser_download_url, ghHeaders(token), ipa.size, entries);
+      const entries = await readCentralDirectory(ipa.browser_download_url, ghHeaders(token), ipa.size, proxy);
+      const got = await readInfoPlist(ipa.browser_download_url, ghHeaders(token), ipa.size, entries, proxy);
       const parsed = await parsePlist(got.data);
       const dict = Array.isArray(parsed) ? parsed[0] : parsed;
       if (dict && typeof dict === 'object') {
@@ -150,6 +150,7 @@ export async function buildApp(repo, opts = {}) {
       token,
       branch: info && info.default_branch,
       appName: name,
+      proxy,
     });
     iconURL = resolved.url;
   }

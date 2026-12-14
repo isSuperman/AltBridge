@@ -1,0 +1,29 @@
+#!/bin/sh
+# 构建 Node / Docker 用的单文件产物
+#
+# 用法：cd appsource && ./build-node.sh
+# 产物：altbridge.mjs（约 90KB，依赖已全部内联，只有这一个文件）
+#
+# 与 bundle.sh 的区别：
+#   bundle.sh    → Cloudflare Worker，platform=neutral，fs 打桩
+#   build-node.sh → Node/Docker，platform=node，使用真实 fs
+set -e
+cd "$(dirname "$0")"
+
+ESBUILD="${ESBUILD:-esbuild}"
+if ! command -v "$ESBUILD" >/dev/null 2>&1; then
+  ESBUILD="./node_modules/.bin/esbuild"
+fi
+
+"$ESBUILD" server/node-server.mjs \
+  --bundle \
+  --format=esm \
+  --platform=node \
+  --target=node22 \
+  --main-fields=module,main \
+  --banner:js="import{createRequire}from'node:module';const require=createRequire(import.meta.url);" \
+  --outfile=altbridge.mjs \
+  --log-level=warning
+
+node --check altbridge.mjs
+echo "altbridge.mjs $(wc -c < altbridge.mjs) 字节"

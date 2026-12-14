@@ -1,0 +1,32 @@
+services:
+  altbridge:
+    image: altbridge:latest
+    build: .
+    container_name: altbridge
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # 管理页密钥；留空则首次启动自动生成并打印在日志里（保存在 /data/admin.key）
+      # ADMIN_KEY: 改成你自己的密钥
+      # GitHub token：强烈建议填，否则受每小时 60 次限额（公开仓库只读权限即可）
+      # GH_TOKEN: ghp_xxxxxxxxxxxx
+      TZ: Asia/Shanghai
+      # 源名称，显示在 AltStore 里的源标题
+      # SOURCE_NAME: My Apps
+      # 首次启动的仓库列表，逗号分隔；之后以管理页为准
+      # WATCH: owner/repo,owner/repo
+      # GitHub 镜像前缀，如 https://gh-proxy.com/ （国内网络可试，先在管理页测速）
+      # PROXY: https://gh-proxy.com/
+    volumes:
+      # 配置与缓存都落在这里，删容器不丢
+      - altbridge-data:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/admin').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+volumes:
+  altbridge-data:

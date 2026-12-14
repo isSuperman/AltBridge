@@ -1,7 +1,9 @@
 node_modules/
-worker.bundle.js
-.env
-env.sh
+data/
 *.log
-.DS_Store
-.wrangler/
+*.tar
+
+# 构建产物（需要时用 build-node.sh / bundle.sh 重新生成）
+altbridge.mjs
+worker.bundle.js
+worker.bundle.min.js
