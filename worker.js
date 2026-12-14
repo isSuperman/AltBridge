@@ -63,6 +63,17 @@ const COST_PER_VERSION = 2; // 每个版本读 IPA 要 2 个请求
 const MAX_VERSIONS = 1;     // 每个仓库只取最新版
 // 缓存结构版本：改了 app 的字段结构（比如 subtitle 规则）就 +1，旧的单仓库缓存自动失效
 const CACHE_SCHEMA = 2;
+// 正在重建中的主源（key → Promise）。
+// 改配置时后台会重建，同时前台请求进来也会重建 —— 不去重就会重复拉 GitHub。
+// 这里让所有触发方共用同一次构建。
+const rebuilding = new Map();
+
+function rebuildOnce(key, fn) {
+  if (rebuilding.has(key)) return rebuilding.get(key);
+  const p = (async () => fn())().finally(() => rebuilding.delete(key));
+  rebuilding.set(key, p);
+  return p;
+}
 
 async function buildOne(repo, env, plain, force, maxVersions = MAX_VERSIONS, proxy = '') {
   // 预发布开关：管理页可配（KV config:prerelease），没有则退回环境变量
@@ -476,33 +487,39 @@ export default {
           await Promise.all(toDelete.map((k) => env.CACHE.delete(k).catch(() => {})));
         }
 
-        // 重建主源并写回。
-        // 这里不再用「预算够不够」判断要不要重建 —— Docker 版没有 Cloudflare 的
-        // 50 子请求限制，配置一变就立刻重建好，客户端下次请求直接命中，
-        // 不用再手动点刷新。
+        // 重建主源并写回 —— 放后台做（不 await）。
+        //
+        // 添加新仓库时首次构建要拉 GitHub（10~60 秒），如果同步等，
+        // 管理页的保存请求会一直挂着，浏览器/反向代理先超时就报「添加失败」，
+        // 其实配置早保存好了（刷新列表能看到）。改成后台重建，请求立刻返回。
         const visible = watch.filter((r) => !exclude.includes(r));
-        try {
-          const src = visible.length || feeds.length
-            ? await build(visible, env, { proxy })
-            : null;
-          if (src) {
-            delete src._incomplete;
-            const srcKey = `src:main:${prerelease ? '1' : ''}`;
-            const payload = {
-              ...src,
-              _cfgRepos: visible.join(','),
-              _cfgFeeds: feeds.length ? feeds.join(',') : '',
-              _cfgName: sourceName,
-            };
-            await env.CACHE.put(srcKey, JSON.stringify(payload, null, 2), { expirationTtl: ttl });
-          } else {
-            // 列表空了：把主源缓存清掉，避免返回旧的 App 列表
-            await env.CACHE.delete(`src:main:${prerelease ? '1' : ''}`).catch(() => {});
-            await env.CACHE.delete(`src:main:${prerelease ? '1' : ''}:plain`).catch(() => {});
-          }
-        } catch {
-          // 重建失败不影响保存结果，客户端下次请求会自己重建
-        }
+        // 去重 key 带上配置指纹：配置一变就是新的一次重建，
+        // 不会错误地复用「上一版配置」的那次构建
+        const fp = `${visible.join(',')}|${feeds.join(',')}|${sourceName}|${prerelease ? 1 : 0}`;
+        const srcKeyForRebuild = `src:main:${prerelease ? '1' : ''}::${fp}`;
+        const rebuild = rebuildOnce(srcKeyForRebuild, async () => {
+          try {
+            const src = visible.length || feeds.length
+              ? await build(visible, env, { proxy })
+              : null;
+            if (src) {
+              delete src._incomplete;
+              const srcKey = `src:main:${prerelease ? '1' : ''}`;
+              const payload = {
+                ...src,
+                _cfgRepos: visible.join(','),
+                _cfgFeeds: feeds.length ? feeds.join(',') : '',
+                _cfgName: sourceName,
+              };
+              await env.CACHE.put(srcKey, JSON.stringify(payload, null, 2), { expirationTtl: ttl });
+            } else {
+              // 列表空了：把主源缓存清掉，避免返回旧的 App 列表
+              await env.CACHE.delete(`src:main:${prerelease ? '1' : ''}`).catch(() => {});
+              await env.CACHE.delete(`src:main:${prerelease ? '1' : ''}:plain`).catch(() => {});
+            }
+          } catch {}
+        })();
+        try { ctx.waitUntil(rebuild); } catch { /* 不支持 waitUntil 就让它自己跑完 */ }
       }
       return new Response(JSON.stringify({
         op, watch, exclude, feeds, proxy, ttl, name: sourceName, prerelease,
@@ -602,7 +619,7 @@ export default {
         if (expired) {
           ctx.waitUntil((async () => {
             try {
-              const fresh = await build(repos, env, { plain, force: false, skipFeeds: !!m });
+              const fresh = await rebuildOnce(rebuildKey, () => build(repos, env, { plain, force: false, skipFeeds: !!m }));
               delete fresh._incomplete;
               if (srcMeta) {
                 fresh._cfgRepos = srcMeta.repos;
@@ -618,7 +635,12 @@ export default {
         });
       }
 
-      const src = await build(repos, env, { plain, force, skipFeeds: !!m });
+      // 和 /config 的后台重建共用同一次构建（避免重复拉 GitHub）。
+      // 去重 key 的构成要和 /config 那边一致，才能命中同一次重建。
+      const rebuildKey = srcMeta
+        ? `${key}::${srcMeta.repos}|${srcMeta.feeds}|${srcMeta.name}|${pre ? 1 : 0}`
+        : key;
+      const src = await rebuildOnce(rebuildKey, () => build(repos, env, { plain, force, skipFeeds: !!m }));
       const incomplete = src._incomplete === true;
       delete src._incomplete;
       if (srcMeta) {
