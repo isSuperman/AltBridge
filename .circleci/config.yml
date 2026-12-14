@@ -93,4 +93,4 @@ jobs:
 workflows:
   build:
     jobs:
-      - build-image:
+      - build-image
