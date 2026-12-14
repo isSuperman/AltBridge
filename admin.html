@@ -34,6 +34,7 @@ button.danger{background:transparent;color:#dc2626;border:1px solid #dc2626;font
 .hint{font-size:12.5px;color:var(--muted);margin-top:12px;line-height:1.6}
 code{background:var(--line);border-radius:6px;padding:2px 6px;font-size:12.5px;word-break:break-all}
 .hide{display:none}
+input[type=checkbox]{width:18px;height:18px;min-height:0;padding:0;margin:0;flex:0 0 auto;accent-color:var(--accent)}
 </style>
 
 <h1>源管理</h1>
@@ -131,6 +132,46 @@ code{background:var(--line);border-radius:6px;padding:2px 6px;font-size:12.5px;w
   </div>
 
   <div class="card">
+    <label>源设置</label>
+    <div class="hint" style="margin:0 0 10px">显示在 AltStore / SideStore 里的源名称。</div>
+    <div class="row" style="align-items:center;flex-wrap:wrap">
+      <input id="nameInput" placeholder="My Apps" style="flex:1;min-width:140px">
+      <button id="nameSaveBtn">保存</button>
+      <button id="nameResetBtn" class="ghost">恢复默认</button>
+    </div>
+    <div style="margin-top:12px;display:flex;align-items:center;gap:8px">
+      <input id="preInput" type="checkbox" style="width:auto;margin:0">
+      <label for="preInput" style="margin:0;font-weight:400">包含预发布版本（beta / alpha）</label>
+    </div>
+    <div class="hint" style="margin:6px 0 0">
+      勾选后会连 prerelease 的 Release 一起列出来；改完需要重建缓存，会稍慢一点。
+    </div>
+    <div id="nameMsg" class="msg"></div>
+  </div>
+
+  <div class="card">
+    <label>缓存刷新间隔</label>
+    <div class="hint" style="margin:0 0 10px">
+      客户端多久才能看到 GitHub 上的新发布。<br>
+      主源 <b>每 N 秒最多重建一次</b>（默认 600 秒 = 10 分钟）；单个仓库另有 1 小时缓存。
+      调短会更实时，但 GitHub API 请求也更多。
+    </div>
+    <div class="row" style="align-items:center;flex-wrap:wrap">
+      <input id="ttlInput" type="number" min="30" max="86400" step="30" style="width:120px" placeholder="600">
+      <span style="color:var(--muted);font-size:13px">秒</span>
+      <button id="ttlSaveBtn" style="margin-left:auto">保存</button>
+      <button id="ttlResetBtn" class="ghost">默认</button>
+    </div>
+    <div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px">
+      <button class="ghost" data-ttl="60">1 分钟</button>
+      <button class="ghost" data-ttl="300">5 分钟</button>
+      <button class="ghost" data-ttl="600">10 分钟</button>
+      <button class="ghost" data-ttl="3600">1 小时</button>
+    </div>
+    <div id="ttlMsg" class="msg"></div>
+  </div>
+
+  <div class="card">
     <label>源地址</label>
     <div id="srcUrl" style="font-size:13px;word-break:break-all;color:var(--muted)">—</div>
   </div>
@@ -139,7 +180,7 @@ code{background:var(--line);border-radius:6px;padding:2px 6px;font-size:12.5px;w
 <script>
 const $ = (id) => document.getElementById(id);
 const storeKey = 'gh-source-admin-key';
-let state = { watch: [], exclude: [], feeds: [], proxy: '' };
+let state = { watch: [], exclude: [], feeds: [], proxy: '', ttl: 600, name: '', prerelease: false, defaults: {} };
 
 function msg(el, text, kind) {
   el.textContent = text || '';
@@ -213,9 +254,15 @@ async function load(quiet) {
     state.exclude = j.exclude || [];
     state.feeds = j.feeds || [];
     state.proxy = j.proxy || '';
+    state.ttl = j.ttl || 600;
+    state.name = j.name || '';
+    state.prerelease = !!j.prerelease;
+    state.defaults = j.defaults || {};
     render();
     renderFeeds();
     renderProxy();
+    renderTtl();
+    renderName();
     if (!quiet) setBusy(false, '');
   } catch (e) {
     setBusy(false, '', false);
@@ -233,15 +280,21 @@ async function save(note) {
   try {
     const j = await api('/config', {
       method: 'POST',
-      body: JSON.stringify({ watch: state.watch, exclude: state.exclude, feeds: state.feeds, proxy: state.proxy }),
+      body: JSON.stringify({ watch: state.watch, exclude: state.exclude, feeds: state.feeds, proxy: state.proxy, ttl: state.ttl, name: state.name, prerelease: state.prerelease }),
     });
     state.watch = j.watch;
     state.exclude = j.exclude;
     state.feeds = j.feeds || [];
     state.proxy = j.proxy || '';
+    state.ttl = j.ttl || 600;
+    state.name = j.name || '';
+    state.prerelease = !!j.prerelease;
+    state.defaults = j.defaults || {};
     render();
     renderFeeds();
     renderProxy();
+    renderTtl();
+    renderName();
     setBusy(true, '已保存，正在刷新源…');
     // 保存时后端已经重建过主源，这里再拉一次确认最终状态
     await load(true);
@@ -470,6 +523,68 @@ function renderProxy() {
   msg($('proxyMsg'), state.proxy ? '当前：' + state.proxy : '当前：直连（未使用镜像）', state.proxy ? 'ok' : '');
 }
 
+function renderName() {
+  const d = state.defaults || {};
+  $('nameInput').value = state.name || d.name || '';
+  $('nameInput').placeholder = d.name || 'My Apps';
+  $('preInput').checked = !!state.prerelease;
+  const isDefault = (state.name || '') === (d.name || '');
+  msg($('nameMsg'), isDefault
+    ? '当前使用默认值：「' + (d.name || 'My Apps') + '」'
+    : '已自定义：' + (state.name || ''), '');
+}
+$('nameSaveBtn').onclick = async () => {
+  const v = $('nameInput').value.trim();
+  if (!v) { msg($('nameMsg'), '源名称不能为空', 'err'); return; }
+  state.name = v;
+  state.prerelease = $('preInput').checked;
+  if (await save('正在保存源设置…')) msg($('nameMsg'), '已保存', 'ok');
+};
+$('preInput').onchange = () => {
+  state.prerelease = $('preInput').checked;
+  state.name = $('nameInput').value.trim() || state.name;
+  save('正在保存源设置…').then((ok) => { if (ok) msg($('nameMsg'), '已保存', 'ok'); });
+};
+$('nameResetBtn').onclick = async () => {
+  const d = (state.defaults && state.defaults.name) || 'My Apps';
+  $('nameInput').value = d;
+  state.name = d;
+  state.prerelease = (state.defaults && state.defaults.prerelease) || false;
+  if (await save('正在恢复默认…')) msg($('nameMsg'), '已恢复默认', 'ok');
+};
+$('nameInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('nameSaveBtn').click(); });
+
+function fmtTtl(n) {
+  n = Number(n) || 600;
+  if (n < 60) return n + ' 秒';
+  if (n < 3600) return Math.round(n / 60) + ' 分钟';
+  if (n % 3600 === 0) return (n / 3600) + ' 小时';
+  return n + ' 秒';
+}
+function renderTtl() {
+  const v = state.ttl || (state.defaults && state.defaults.ttl) || 600;
+  const d = state.defaults && state.defaults.ttl;
+  $('ttlInput').value = v;
+  const isDefault = !d || Number(v) === Number(d);
+  msg($('ttlMsg'), '当前：每 ' + fmtTtl(v) + ' 刷新一次' + (isDefault ? '（默认）' : ''), '');
+}
+$('ttlSaveBtn').onclick = async () => {
+  const n = Number($('ttlInput').value);
+  if (!Number.isFinite(n) || n < 30) { msg($('ttlMsg'), '最少 30 秒', 'err'); return; }
+  if (n > 86400) { msg($('ttlMsg'), '最多 86400 秒（1 天）', 'err'); return; }
+  state.ttl = Math.round(n);
+  if (await save('正在保存刷新间隔…')) msg($('ttlMsg'), '已保存：每 ' + fmtTtl(state.ttl) + ' 刷新一次', 'ok');
+};
+$('ttlResetBtn').onclick = async () => {
+  state.ttl = (state.defaults && state.defaults.ttl) || 600;
+  $('ttlInput').value = state.ttl;
+  if (await save('正在恢复默认…')) msg($('ttlMsg'), '已恢复默认：每 ' + fmtTtl(state.ttl) + ' 刷新一次', 'ok');
+};
+$('ttlInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('ttlSaveBtn').click(); });
+document.querySelectorAll('[data-ttl]').forEach((b) => {
+  b.onclick = () => { $('ttlInput').value = b.dataset.ttl; $('ttlSaveBtn').click(); };
+});
+
 function normProxy(v) {
   let p = String(v || '').trim();
   if (!p) return '';
@@ -566,6 +681,8 @@ function showPanel() {
   render();
   renderFeeds();
   renderProxy();
+  renderTtl();
+  renderName();
 }
 function logout() {
   localStorage.removeItem(storeKey);

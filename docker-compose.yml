@@ -7,17 +7,12 @@ services:
     ports:
       - "8080:8080"
     environment:
-      # 管理页密钥；留空则首次启动自动生成并打印在日志里（保存在 /data/admin.key）
-      # ADMIN_KEY: 改成你自己的密钥
-      # GitHub token：强烈建议填，否则受每小时 60 次限额（公开仓库只读权限即可）
-      # GH_TOKEN: ghp_xxxxxxxxxxxx
+      # 环境变量只保留启动必需的，其余配置项都在管理页（/admin）里改
       TZ: Asia/Shanghai
-      # 源名称，显示在 AltStore 里的源标题
-      # SOURCE_NAME: My Apps
-      # 首次启动的仓库列表，逗号分隔；之后以管理页为准
-      # WATCH: owner/repo,owner/repo
-      # GitHub 镜像前缀，如 https://gh-proxy.com/ （国内网络可试，先在管理页测速）
-      # PROXY: https://gh-proxy.com/
+      # 管理页密钥；留空则首次启动自动生成并打印在日志里（存在 /data/admin.key）
+      # ADMIN_KEY: 改成你自己的密钥
+      # GitHub token：强烈建议填，否则受每小时 60 次限额（public_repo 权限即可）
+      # GH_TOKEN: ghp_xxxxxxxxxxxx
     volumes:
       # 配置与缓存都落在这里，删容器不丢
       - altbridge-data:/data

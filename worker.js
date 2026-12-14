@@ -1,5 +1,5 @@
 import { buildSource, buildApp, findIcon, fallbackIcon } from './src/source.mjs';
-import { getWatch, getExclude, setWatch, setExclude, getFeeds, setFeeds, getProxy, setProxy } from './src/watch.mjs';
+import { DEFAULTS, getWatch, getExclude, setWatch, setExclude, getFeeds, setFeeds, getProxy, setProxy, getTtl, setTtl, getName, setName, getPrerelease, setPrerelease } from './src/watch.mjs';
 import { fetchFeed, mergeFeeds } from './src/feeds.mjs';
 import { parseImport } from './src/parse.mjs';
 import { normalizePrefix, benchMirror } from './src/proxy.mjs';
@@ -43,7 +43,7 @@ function parseRepo(input) {
   return { owner, repo };
 }
 
-const TTL = 600; // 秒
+// 主源缓存默认 600 秒，运行时可用管理页设置（存在 KV config:ttl），见 getTtl
 // Cloudflare 免费版：单个 Worker 调用最多 50 个子请求。
 //
 // 每个仓库只取**最新一个版本**，实测 5 个子请求：
@@ -63,7 +63,9 @@ const COST_PER_VERSION = 2; // 每个版本读 IPA 要 2 个请求
 const MAX_VERSIONS = 1;     // 只要最新版
 
 async function buildOne(repo, env, plain, force, maxVersions = MAX_VERSIONS, proxy = '') {
-  const key = `repo:${repo}:${plain ? 'plain' : 'md'}:${env.INCLUDE_PRERELEASE || ''}:v${MAX_VERSIONS}`;
+  // 预发布开关：管理页可配（KV config:prerelease），没有则退回环境变量
+  const pre = (await getPrerelease(env)) ? '1' : '';
+  const key = `repo:${repo}:${plain ? 'plain' : 'md'}:${pre}:v${MAX_VERSIONS}`;
   if (env.CACHE && !force) {
     const hit = await env.CACHE.get(key);
     if (hit) {
@@ -81,7 +83,7 @@ async function buildOne(repo, env, plain, force, maxVersions = MAX_VERSIONS, pro
     const app = await buildApp(repo, {
       token: env.GH_TOKEN,
       plain,
-      prerelease: env.INCLUDE_PRERELEASE === '1',
+      prerelease: !!pre,
       maxVersions: Math.max(1, maxVersions),
       proxy,
     });
@@ -126,11 +128,12 @@ async function build(repos, env, opts = {}) {
   const force = opts.force === true;
 
   // 第一轮：只读缓存，不花子请求预算
+  const pre = (await getPrerelease(env)) ? '1' : '';
   const results = new Array(repos.length).fill(null);
   const pending = [];
   if (env.CACHE) {
     await Promise.all(repos.map(async (repo, i) => {
-      const key = `repo:${repo}:${plain ? 'plain' : 'md'}:${env.INCLUDE_PRERELEASE || ''}:v${MAX_VERSIONS}`;
+      const key = `repo:${repo}:${plain ? 'plain' : 'md'}:${pre}:v${MAX_VERSIONS}`;
       try {
         const hit = await env.CACHE.get(key);
         if (hit) {
@@ -207,7 +210,7 @@ async function build(repos, env, opts = {}) {
   const incomplete = results.some((r) => r && r.deferred);
 
   return {
-    name: env.SOURCE_NAME || 'My Apps',
+    name: await getName(env),
     identifier: 'io.github.gh-source',
     subtitle: 'GitHub Release → SideStore 应用源',
     description: '自动把 GitHub 上带 .ipa 的 Release 转成 AltStore / SideStore 源。' +
@@ -300,6 +303,9 @@ export default {
       let exclude = await getExclude(env);
       let feeds = await getFeeds(env);
       let proxy = normalizePrefix(await getProxy(env));
+      let ttl = await getTtl(env);
+      let sourceName = await getName(env);
+      let prerelease = await getPrerelease(env);
       // 保存前先记下旧值，用于「只删真正变化的缓存」
       const oldWatch = [...watch];
       const oldExclude = [...exclude];
@@ -316,6 +322,22 @@ export default {
         if (Array.isArray(body.exclude)) exclude = body.exclude.map((s) => String(s).trim()).filter(Boolean);
         if (Array.isArray(body.feeds)) feeds = body.feeds.map((s) => String(s).trim()).filter(Boolean);
         if (typeof body.proxy === 'string') proxy = normalizePrefix(body.proxy);
+        // 主源缓存秒数：body.ttl 传数字或数字字符串
+        if (body.ttl !== undefined && body.ttl !== null && body.ttl !== '') {
+          const n = Number(body.ttl);
+          if (Number.isFinite(n)) {
+            await setTtl(env, n);
+            ttl = await getTtl(env);
+          }
+        }
+        // 源名称
+        if (typeof body.name === 'string') {
+          sourceName = await setName(env, body.name);
+        }
+        // 是否包含预发布
+        if (typeof body.prerelease === 'boolean') {
+          prerelease = await setPrerelease(env, body.prerelease);
+        }
         // 批量导入：body.text 是一段混合文本，自动拆成仓库 + 外部源
         if (typeof body.text === 'string' && body.text.trim()) {
           const parsed = parseImport(body.text);
@@ -395,9 +417,10 @@ export default {
           // 仓库被移除：清掉它的单仓库缓存（两种模式 + 带不带 prerelease）
           toDelete.push(`repo:${repo}:md::v${MAX_VERSIONS}`);
           toDelete.push(`repo:${repo}:plain::v${MAX_VERSIONS}`);
-          if (env.INCLUDE_PRERELEASE === '1') {
-            toDelete.push(`repo:${repo}:md::1:v${MAX_VERSIONS}`);
-            toDelete.push(`repo:${repo}:plain::1:v${MAX_VERSIONS}`);
+          // 预发布开和关的两种键都删掉，避免切换开关后读到旧缓存
+          for (const pre of ['', '1']) {
+            toDelete.push(`repo:${repo}:md:${pre}:v${MAX_VERSIONS}`);
+            toDelete.push(`repo:${repo}:plain:${pre}:v${MAX_VERSIONS}`);
           }
         }
 
@@ -421,13 +444,14 @@ export default {
             if (src._incomplete !== true) {
               delete src._incomplete;
               // 固定键，与读取侧一致
-              const srcKey = `src:main:${env.INCLUDE_PRERELEASE || ''}`;
+              const srcKey = `src:main:${prerelease ? '1' : ''}`;
               const payload = {
                 ...src,
                 _cfgRepos: visible.join(','),
                 _cfgFeeds: feeds.length ? feeds.join(',') : '',
+                _cfgName: sourceName,
               };
-              await env.CACHE.put(srcKey, JSON.stringify(payload, null, 2), { expirationTtl: TTL });
+              await env.CACHE.put(srcKey, JSON.stringify(payload, null, 2), { expirationTtl: ttl });
             }
           } catch {
             // 重建失败不影响保存结果，客户端下次请求会自己重建
@@ -435,7 +459,8 @@ export default {
         }
       }
       return new Response(JSON.stringify({
-        op, watch, exclude, feeds, proxy,
+        op, watch, exclude, feeds, proxy, ttl, name: sourceName, prerelease,
+        defaults: DEFAULTS,
         imported: imported || undefined,
       }, null, 2), { headers: cors });
     }
@@ -456,11 +481,16 @@ export default {
 
       let repos, key;
       let srcMeta = null;
+      // 主源缓存时间（管理页可调，默认 600 秒）
+      const ttl = await getTtl(env);
+      // 预发布开关（管理页可调）：会进缓存键，切换后旧缓存不会被读到
+      const pre = (await getPrerelease(env)) ? '1' : '';
+      const srcName = await getName(env);
       const plain = url.searchParams.get('plain') === '1';
       const mode = plain ? ':plain' : '';
       if (m) {
         repos = [`${m.owner}/${m.repo}`];
-        key = `src:${repos[0]}:${env.INCLUDE_PRERELEASE || ''}${mode}`;
+        key = `src:${repos[0]}:${pre}${mode}`;
       } else {
         repos = await getWatch(env);
         const ex = await getExclude(env);
@@ -471,7 +501,7 @@ export default {
         if (!repos.length && !hasFeeds) {
           // 空列表也返回合法源（否则客户端添加会报错）
           const empty = {
-            name: env.SOURCE_NAME || 'My Source',
+            name: srcName || 'My Source',
             identifier: 'io.github.gh-source.empty',
             subtitle: '还没有添加仓库',
             description: '还没有添加仓库。到 /admin 页面用管理密钥登录后添加。',
@@ -483,8 +513,8 @@ export default {
         // 主源用**固定键**，键名不随列表变化：
         // 否则每改一次配置就多一个旧键，既占 KV 又要靠 TTL 慢慢清。
         // 内容里带上「这份缓存对应的配置」，读取时校验，不一致就当没命中。
-        key = `src:main:${env.INCLUDE_PRERELEASE || ''}${mode}`;
-        srcMeta = { repos: repos.join(','), feeds: feedList.join(',') };
+        key = `src:main:${pre}${mode}`;
+        srcMeta = { repos: repos.join(','), feeds: feedList.join(','), name: srcName };
       }
 
       const force = path === 'refresh';
@@ -495,12 +525,15 @@ export default {
             const parsed = JSON.parse(hit);
             // 校验这份缓存是不是当前配置的（改过配置就重新构建）
             const ok = !srcMeta || (
-              parsed._cfgRepos === srcMeta.repos && parsed._cfgFeeds === srcMeta.feeds
+              parsed._cfgRepos === srcMeta.repos &&
+              parsed._cfgFeeds === srcMeta.feeds &&
+              parsed._cfgName === srcMeta.name
             );
             if (ok) {
               // 缓存里带配置指纹，返回给客户端前必须去掉
               delete parsed._cfgRepos;
               delete parsed._cfgFeeds;
+              delete parsed._cfgName;
               return new Response(JSON.stringify(parsed, null, 2), {
                 headers: { ...cors, 'x-source-cache': 'HIT' },
               });
@@ -515,6 +548,7 @@ export default {
       if (srcMeta) {
         src._cfgRepos = srcMeta.repos;
         src._cfgFeeds = srcMeta.feeds;
+        src._cfgName = srcMeta.name;
       }
       const body = JSON.stringify(src, null, 2);
       // 缓存里存的指纹字段不能返回给客户端
@@ -522,10 +556,11 @@ export default {
         const c = { ...src };
         delete c._cfgRepos;
         delete c._cfgFeeds;
+        delete c._cfgName;
         return c;
       })(), null, 2);
       // 不完整的结果不写缓存：下次请求会把漏掉的仓库补上
-      if (env.CACHE && !incomplete) ctx.waitUntil(env.CACHE.put(key, body, { expirationTtl: TTL }));
+      if (env.CACHE && !incomplete) ctx.waitUntil(env.CACHE.put(key, body, { expirationTtl: ttl }));
       return new Response(clientBody, {
         headers: { ...cors, 'x-source-cache': incomplete ? 'PARTIAL' : (force ? 'REFRESH' : 'MISS') },
       });

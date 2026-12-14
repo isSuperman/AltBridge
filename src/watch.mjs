@@ -7,13 +7,30 @@
 // 另外支持「单仓库黑名单」KV 键 `config:exclude`，
 // 这样即使 WATCH 里有它，也照样不出现。
 
-const DEFAULT_WATCH = '';
+// 所有默认值集中在这里，改一处即可（改完要重新部署/重建镜像）
+const DEFAULTS = {
+  name: 'My Apps',       // 源名称
+  ttl: 600,              // 主源缓存秒数（10 分钟）
+  prerelease: false,     // 是否包含预发布版本
+  proxy: '',             // GitHub 镜像前缀（空 = 直连）
+  watch: [],             // 初始仓库列表
+};
+// 允许范围：太短会疯狂打 GitHub API，太长客户端永远看不到更新
+const MIN_TTL = 30;
+const MAX_TTL = 86400;
+
 const CACHE_KEY = 'config:watch';
 const EXCLUDE_KEY = 'config:exclude';
 // 外部源：直接引用别人已经做好的 apps.json，不做任何解析，原样合并
 const FEEDS_KEY = 'config:feeds';
 // GitHub 镜像加速前缀，如 https://ghproxy.net/ （空 = 不使用镜像）
 const PROXY_KEY = 'config:proxy';
+// 主源缓存时间（秒）。0 或空 = 用默认 600 秒
+const TTL_KEY = 'config:ttl';
+// 源名称（显示在 AltStore 里的标题）
+const NAME_KEY = 'config:name';
+// 是否包含预发布版本（'1' = 包含）
+const PRERELEASE_KEY = 'config:prerelease';
 
 async function getWatch(env) {
   if (env.CACHE) {
@@ -22,8 +39,7 @@ async function getWatch(env) {
       if (v !== null) return v.split(',').map((s) => s.trim()).filter(Boolean);
     } catch {}
   }
-  const raw = (env.WATCH || DEFAULT_WATCH || '').trim();
-  return raw ? raw.split(',').map((s) => s.trim()).filter(Boolean) : [];
+  return [...DEFAULTS.watch];
 }
 
 async function getExclude(env) {
@@ -60,8 +76,7 @@ async function getProxy(env) {
     const v = await env.CACHE.get(PROXY_KEY);
     if (v !== null) return String(v).trim();
   } catch {}
-  // 回退到环境变量 PROXY（Worker 绑定名与 Node 版保持一致）
-  return String(env.PROXY || env.GH_MIRROR || '').trim();
+  return DEFAULTS.proxy;
 }
 
 async function setProxy(env, prefix) {
@@ -78,4 +93,66 @@ async function setExclude(env, list) {
   await env.CACHE.put(EXCLUDE_KEY, list.join(','));
 }
 
-export { getWatch, getExclude, setWatch, setExclude, getFeeds, setFeeds, getProxy, setProxy };
+// 主源缓存秒数：KV config:ttl → 环境变量 CACHE_TTL → 默认 600
+async function getTtl(env) {
+  let raw = null;
+  if (env.CACHE) {
+    try {
+      raw = await env.CACHE.get(TTL_KEY);
+    } catch {}
+  }
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return DEFAULTS.ttl;
+  return Math.min(MAX_TTL, Math.max(MIN_TTL, Math.round(n)));
+}
+
+async function setTtl(env, seconds) {
+  if (!env.CACHE) throw new Error('没有绑定 KV，无法运行时修改');
+  let n = Number(seconds);
+  if (!Number.isFinite(n)) n = DEFAULTS.ttl;
+  n = Math.min(MAX_TTL, Math.max(MIN_TTL, Math.round(n)));
+  await env.CACHE.put(TTL_KEY, String(n));
+  return n;
+}
+
+// 源名称：KV config:name → 环境变量 SOURCE_NAME → 默认值
+async function getName(env) {
+  if (env.CACHE) {
+    try {
+      const v = await env.CACHE.get(NAME_KEY);
+      if (v !== null && v !== '') return String(v).trim();
+    } catch {}
+  }
+  return DEFAULTS.name;
+}
+
+async function setName(env, name) {
+  if (!env.CACHE) throw new Error('没有绑定 KV，无法运行时修改');
+  const v = String(name || '').trim();
+  if (!v) await env.CACHE.delete(NAME_KEY);
+  else await env.CACHE.put(NAME_KEY, v);
+  return v || DEFAULTS.name;
+}
+
+// 是否包含预发布：KV config:prerelease → 环境变量 INCLUDE_PRERELEASE → 默认不包含
+async function getPrerelease(env) {
+  if (env.CACHE) {
+    try {
+      const v = await env.CACHE.get(PRERELEASE_KEY);
+      if (v !== null) return v === '1';
+    } catch {}
+  }
+  return DEFAULTS.prerelease;
+}
+
+async function setPrerelease(env, on) {
+  if (!env.CACHE) throw new Error('没有绑定 KV，无法运行时修改');
+  await env.CACHE.put(PRERELEASE_KEY, on ? '1' : '0');
+  return !!on;
+}
+
+export {
+  DEFAULTS,
+  getWatch, getExclude, setWatch, setExclude, getFeeds, setFeeds, getProxy, setProxy,
+  getTtl, setTtl, getName, setName, getPrerelease, setPrerelease,
+};

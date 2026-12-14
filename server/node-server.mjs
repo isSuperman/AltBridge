@@ -6,16 +6,14 @@
 //   - 响应支持流式、重定向、自定义头
 //   - ctx.waitUntil 用计数跟踪，进程退出前会等缓存写完
 //
-// 环境变量（全部可选，有默认值）：
+// 环境变量只保留启动必需的，其余配置项一律在管理页（/admin）里改：
 //   PORT            监听端口，默认 8080
-//   ADMIN_KEY       管理页密钥；不设置则自动生成并打印 + 存到 DATA_DIR/admin.key
-//   GH_TOKEN        GitHub token，私有仓库 / 避免限流
-//   SOURCE_NAME     源名称，默认 "My Apps"
-//   WATCH           逗号分隔的 owner/repo，首次启动写入配置（之后以管理页为准）
-//   PROXY           镜像前缀，如 https://gh-proxy.com/
-//   CACHE_DIR       缓存目录，默认 ./data/cache
-//   DATA_DIR        配置目录，默认 ./data
-//   CACHE_TTL       主源缓存秒数，默认 600
+//   ADMIN_KEY       管理页密钥；不设置则自动生成、打印并存入 DATA_DIR/admin.key
+//   GH_TOKEN        GitHub token，避免每小时 60 次的匿名限额（强烈建议配）
+//   DATA_DIR        数据目录，默认 ./data（配置 + 缓存都在这里）
+//   CACHE_DIR       缓存目录，默认 <DATA_DIR>/cache
+//
+// 源名称、仓库列表、外部源、镜像、刷新间隔、预发布开关 → 全部在管理页设置
 
 import http from 'node:http';
 import fs from 'node:fs';
@@ -46,13 +44,10 @@ function resolveAdminKey() {
 const ADMIN_KEY = resolveAdminKey();
 const CACHE = createFileKV(CACHE_DIR);
 
+// 只保留「启动时必须知道」的两项，其余配置全在管理页里改（存在 /data 下）
 const env = {
   ADMIN_KEY,
   GH_TOKEN: process.env.GH_TOKEN || '',
-  SOURCE_NAME: process.env.SOURCE_NAME || 'My Apps',
-  WATCH: process.env.WATCH || '',
-  PROXY: process.env.PROXY || '',
-  CACHE_TTL: Number(process.env.CACHE_TTL) || 600,
   CACHE,
 };
 
@@ -144,12 +139,12 @@ server.requestTimeout = 0;
 server.headersTimeout = 60_000;
 
 server.listen(PORT, '0.0.0.0', () => {
-  const proxy = env.PROXY ? `已启用 ${env.PROXY}` : '未启用';
+
   console.log(`AltBridge 已启动`);
   console.log(`  地址     http://0.0.0.0:${PORT}/`);
   console.log(`  管理页   http://<你的IP>:${PORT}/admin   （密钥见下）`);
   console.log(`  管理密钥 ${ADMIN_KEY}`);
-  console.log(`  镜像     ${proxy}`);
+  console.log(`  数据     ${DATA_DIR}`);
   console.log(`  缓存     ${CACHE_DIR}`);
   if (!process.env.ADMIN_KEY) {
     console.log(`  提示     未设置 ADMIN_KEY，已自动生成并保存，重启后不变`);
