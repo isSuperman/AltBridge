@@ -60,23 +60,26 @@ jobs:
           name: 冒烟测试
           command: |
             set -e
-            docker run -d --name smoke -p 8080:8080 \
+            # 注意：setup_remote_docker 里容器跑在「远程 docker 主机」上，
+            # 执行机本地的 127.0.0.1:8080 访问不到端口映射，
+            # 所以从容器内部做健康检查（docker exec），不依赖网络端口。
+            docker run -d --name smoke \
               -e ADMIN_KEY=smoke -e DATA_DIR=/data altbridge:amd64
             ok=0
             for i in $(seq 1 30); do
-              if curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/admin | grep -q 200; then
+              if docker exec smoke node -e "fetch('http://127.0.0.1:8080/admin').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; then
                 ok=1; break
               fi
               sleep 1
             done
+            echo '--- 容器日志 ---'
             docker logs smoke | head -20
             docker rm -f smoke
-            if [ "$ok" = "1" ]; then
-              echo "健康检查通过"
-            else
+            if [ "$ok" != "1" ]; then
               echo "健康检查超时" >&2
               exit 1
             fi
+            echo "健康检查通过"
 
       - run:
           name: 导出镜像 tar
