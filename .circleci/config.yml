@@ -22,6 +22,10 @@ jobs:
     docker:
       - image: cimg/base:stable
     resource_class: medium
+    environment:
+      # 手动触发时 pipeline 参数 build 的值（"true"/"false"），
+      # CircleCI 的 << >> 参数模板只在这里生效，shell 里要用 $BUILD_FLAG
+      BUILD_FLAG: << pipeline.parameters.build >>
     steps:
       - checkout
 
@@ -38,7 +42,7 @@ jobs:
               echo "tag 触发：$CIRCLE_TAG → 开始构建"
               exit 0
             fi
-            if [ "${{ pipeline.parameters.build }}" = "true" ]; then
+            if [ "$BUILD_FLAG" = "true" ]; then
               echo "手动触发（build=true）→ 开始构建"
               exit 0
             fi
