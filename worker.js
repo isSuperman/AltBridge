@@ -553,28 +553,55 @@ export default {
       }
 
       const force = path === 'refresh';
+
+      // 先把缓存读出来（哪怕已经过期）：
+      // 过期时不要立刻阻塞地重建（冷启动要 10~40 秒），而是：
+      //   1) 立刻返回旧内容（客户端秒开）
+      //   2) 后台触发一次刷新，下次请求就是新的了
+      // 这样「过一段时间」再打开源，也不用等。
+      // 读缓存（允许过期）：新鲜的直接返回；过期的返回旧值 + 后台刷新
+      let stale = null;
+      let expired = false;
       if (env.CACHE && !force) {
-        const hit = await env.CACHE.get(key);
+        const hit = await env.CACHE.get(key, null, { allowExpired: true });
         if (hit) {
           try {
             const parsed = JSON.parse(hit);
-            // 校验这份缓存是不是当前配置的（改过配置就重新构建）
             const ok = !srcMeta || (
               parsed._cfgRepos === srcMeta.repos &&
               parsed._cfgFeeds === srcMeta.feeds &&
               parsed._cfgName === srcMeta.name
             );
             if (ok) {
-              // 缓存里带配置指纹，返回给客户端前必须去掉
               delete parsed._cfgRepos;
               delete parsed._cfgFeeds;
               delete parsed._cfgName;
-              return new Response(JSON.stringify(parsed, null, 2), {
-                headers: { ...cors, 'x-source-cache': 'HIT' },
-              });
+              stale = parsed;
+              expired = typeof env.CACHE.isExpired === 'function' ? env.CACHE.isExpired(key) : false;
             }
           } catch {}
         }
+      }
+
+      if (stale && !force) {
+        // 过期了：不等重建，先把旧数据给客户端，后台补一份新的
+        if (expired) {
+          ctx.waitUntil((async () => {
+            try {
+              const fresh = await build(repos, env, { plain, force: false, skipFeeds: !!m });
+              delete fresh._incomplete;
+              if (srcMeta) {
+                fresh._cfgRepos = srcMeta.repos;
+                fresh._cfgFeeds = srcMeta.feeds;
+                fresh._cfgName = srcMeta.name;
+              }
+              await env.CACHE.put(key, JSON.stringify(fresh, null, 2), { expirationTtl: ttl });
+            } catch {}
+          })());
+        }
+        return new Response(JSON.stringify(stale, null, 2), {
+          headers: { ...cors, 'x-source-cache': expired ? 'STALE' : 'HIT' },
+        });
       }
 
       const src = await build(repos, env, { plain, force, skipFeeds: !!m });

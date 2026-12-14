@@ -65,10 +65,31 @@ export async function fetchTree(repo, branch, token) {
   const h = { ...UA, accept: 'application/vnd.github+json' };
   if (token) h.authorization = `bearer ${token}`;
   const url = `https://api.github.com/repos/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`;
-  const r = await fetch(url, { headers: h });
-  if (!r.ok) throw new Error(`GitHub ${r.status} tree`);
-  const d = await r.json();
-  return d && Array.isArray(d.tree) ? d.tree : null;
+  // 带超时 + 重试；拿不到图标不应该拖垮整个仓库的构建
+  let lastErr;
+  for (let attempt = 0; attempt <= 2; attempt++) {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 12000);
+      let r;
+      try {
+        r = await fetch(url, { headers: h, signal: ctrl.signal });
+      } finally {
+        clearTimeout(timer);
+      }
+      if (r.ok) {
+        const d = await r.json();
+        return d && Array.isArray(d.tree) ? d.tree : null;
+      }
+      if (r.status === 404) return null;
+      lastErr = new Error(`GitHub ${r.status} tree`);
+      if (!(r.status >= 500 || r.status === 429)) throw lastErr;
+    } catch (e) {
+      lastErr = e;
+    }
+    await new Promise((r) => setTimeout(r, 300 * Math.pow(3, attempt)));
+  }
+  throw lastErr || new Error('GitHub tree 请求失败');
 }
 
 /** 兜底：仓库 owner 头像。不发请求，GitHub 会 302 到真实地址 */

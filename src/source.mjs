@@ -28,10 +28,40 @@ function fail(reason, message) {
   throw e;
 }
 
+// 单次请求超时。GitHub 偶尔会卡住连接，不设超时会一直挂着（实测单仓库能拖到 80+ 秒）
+const GH_TIMEOUT = 15000;
+// 重试次数：遇到网络错误 / 5xx / 429 时最多再试这么多次
+const GH_RETRIES = 2;
+
+async function fetchWithTimeout(url, init, ms) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  try {
+    return await fetch(url, { ...init, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function ghJson(url, token) {
-  const r = await fetch(url, { headers: ghHeaders(token) });
-  if (!r.ok) throw new Error(`GitHub ${r.status} ${url}`);
-  return r.json();
+  let lastErr;
+  for (let attempt = 0; attempt <= GH_RETRIES; attempt++) {
+    try {
+      const r = await fetchWithTimeout(url, { headers: ghHeaders(token) }, GH_TIMEOUT);
+      // 404 是永久错误（仓库不存在），重试也没用
+      if (r.status === 404) throw new Error(`GitHub 404 ${url}`);
+      if (r.ok) return r.json();
+      // 5xx / 429 可以重试；其它 4xx 直接失败
+      if (!(r.status >= 500 || r.status === 429)) throw new Error(`GitHub ${r.status} ${url}`);
+      lastErr = new Error(`GitHub ${r.status} ${url}`);
+    } catch (e) {
+      lastErr = e;
+      if (/GitHub 40[0-9]/.test(String(e && e.message))) throw e;
+    }
+    // 指数退避：0.4s, 1.2s
+    await new Promise((r) => setTimeout(r, 400 * Math.pow(3, attempt)));
+  }
+  throw lastErr || new Error(`GitHub 请求失败 ${url}`);
 }
 
 // ---------- 图标 ----------

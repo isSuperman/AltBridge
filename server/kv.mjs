@@ -15,7 +15,11 @@ export function createFileKV(dir) {
   const fileOf = (key) => path.join(dir, SAFE(key) + '.json');
 
   // 记录每个键的过期时间，放在 {key}.exp 文件里；简单可靠，无需额外依赖
-  const readRaw = (key) => {
+  //
+  // 注意：过期后**不立刻删文件**。worker.js 需要拿过期缓存做
+  // 「先返回旧数据、再后台刷新」（stale-while-revalidate）。
+  // 过期文件留到被覆盖/删除，最多占点磁盘。
+  const readRaw = (key, { allowExpired = false } = {}) => {
     const f = fileOf(key);
     let txt;
     try {
@@ -23,17 +27,24 @@ export function createFileKV(dir) {
     } catch {
       return null;
     }
+    if (allowExpired) return txt;
     const expFile = f + '.exp';
     try {
       const exp = Number(fs.readFileSync(expFile, 'utf8'));
-      // expirationTtl 语义：过期即视为不存在（顺手删掉，避免占空间）
-      if (exp && Date.now() > exp) {
-        try { fs.unlinkSync(f); } catch {}
-        try { fs.unlinkSync(expFile); } catch {}
-        return null;
-      }
+      if (exp && Date.now() > exp) return null;
     } catch {}
     return txt;
+  };
+
+  // 某个键是否已经过期（用来决定要不要后台刷新）
+  const isExpired = (key) => {
+    const expFile = fileOf(key) + '.exp';
+    try {
+      const exp = Number(fs.readFileSync(expFile, 'utf8'));
+      return !!exp && Date.now() > exp;
+    } catch {
+      return false;
+    }
   };
 
   // 写临时文件再 rename，避免并发读到半个文件
@@ -44,8 +55,8 @@ export function createFileKV(dir) {
   };
 
   return {
-    async get(key, type) {
-      const txt = readRaw(key);
+    async get(key, type, opts = {}) {
+      const txt = readRaw(key, opts);
       if (txt === null) return null;
       if (type === 'json') {
         try { return JSON.parse(txt); } catch { return null; }
@@ -62,6 +73,9 @@ export function createFileKV(dir) {
         try { fs.unlinkSync(f + '.exp'); } catch {}
       }
     },
+
+    // 这个键是否已经过期（过期后仍可 get(..., {allowExpired:true}) 读到旧值）
+    isExpired,
 
     async delete(key) {
       for (const f of [fileOf(key), fileOf(key) + '.exp']) {
