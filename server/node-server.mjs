@@ -50,6 +50,9 @@ const env = {
   ADMIN_KEY,
   GH_TOKEN: process.env.GH_TOKEN || '',
   CACHE,
+  // 运行环境标记：Node/Docker 版没有 Cloudflare 的 50 子请求上限，
+  // worker.js 据此启用「不限预算 + 并发构建」，不再出现 deferred / PARTIAL
+  SELF_HOSTED: true,
 };
 
 // ---------- 后台任务（对应 ctx.waitUntil） ----------

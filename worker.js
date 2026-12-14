@@ -160,24 +160,40 @@ async function build(repos, env, opts = {}) {
     }
   }
 
-  // 第二轮：现场构建没缓存的仓库（串行）。
-  // 关键：按剩余预算动态分配，宁可每个仓库少取几个版本，
-  // 也不能让前面的仓库把预算吃光、后面的仓库直接失败。
-  let budget = SUBREQ_LIMIT - SUBREQ_RESERVE;
-  // 外部源已经拉完，扣掉它们实际消耗的（成功的每个占 1，缓存命中的占 0）
-  budget -= feedListUncached(feedResults);
-  budget = Math.max(budget, 0);
-
-  for (const [repo, i] of pending) {
-    const need = REPO_FIXED_COST + MAX_VERSIONS * COST_PER_VERSION;
-    if (budget < need) {
-      // 额度不够了：标为推迟，不报错，下次请求补上
-      results[i] = { deferred: true };
-      continue;
+  // 第二轮：现场构建没缓存的仓库。
+  //
+  // 自托管（Docker）模式没有 Cloudflare 的「单次 50 子请求」上限，
+  // 所以不限预算、并发构建，一次把全部仓库拉完。
+  // Cloudflare 模式保持原来的「按预算串行」逻辑，避免超限失败。
+  const selfHosted = env.SELF_HOSTED === true;
+  if (selfHosted) {
+    const CONCURRENCY = 4;
+    const queue = pending.slice();
+    const runners = Array.from({ length: Math.min(CONCURRENCY, queue.length) }, async () => {
+      while (queue.length) {
+        const [repo, i] = queue.shift();
+        try {
+          results[i] = await buildOne(repo, env, plain, force, MAX_VERSIONS, proxy);
+        } catch (e) {
+          results[i] = { error: String((e && e.message) || e) };
+        }
+      }
+    });
+    await Promise.all(runners);
+  } else {
+    let budget = SUBREQ_LIMIT - SUBREQ_RESERVE;
+    budget -= feedListUncached(feedResults);
+    budget = Math.max(budget, 0);
+    for (const [repo, i] of pending) {
+      const need = REPO_FIXED_COST + MAX_VERSIONS * COST_PER_VERSION;
+      if (budget < need) {
+        results[i] = { deferred: true };
+        continue;
+      }
+      const r = await buildOne(repo, env, plain, force, MAX_VERSIONS, proxy);
+      budget -= (r && r.cost) || need;
+      results[i] = r;
     }
-    const r = await buildOne(repo, env, plain, force, MAX_VERSIONS, proxy);
-    budget -= (r && r.cost) || need;
-    results[i] = r;
   }
 
   const apps = [];
@@ -448,28 +464,32 @@ export default {
           await Promise.all(toDelete.map((k) => env.CACHE.delete(k).catch(() => {})));
         }
 
-        // 重建主源并写回（键名已随新列表变化，不会和旧缓存冲突）
+        // 重建主源并写回。
+        // 这里不再用「预算够不够」判断要不要重建 —— Docker 版没有 Cloudflare 的
+        // 50 子请求限制，配置一变就立刻重建好，客户端下次请求直接命中，
+        // 不用再手动点刷新。
         const visible = watch.filter((r) => !exclude.includes(r));
-        if (visible.length || feeds.length) {
-          try {
-            // 明确把新镜像传进去，不依赖 KV 读取
-            const src = await build(visible, env, { proxy });
-            // 只缓存完整结果：预算不够被推迟的仓库下次请求会补上
-            if (src._incomplete !== true) {
-              delete src._incomplete;
-              // 固定键，与读取侧一致
-              const srcKey = `src:main:${prerelease ? '1' : ''}`;
-              const payload = {
-                ...src,
-                _cfgRepos: visible.join(','),
-                _cfgFeeds: feeds.length ? feeds.join(',') : '',
-                _cfgName: sourceName,
-              };
-              await env.CACHE.put(srcKey, JSON.stringify(payload, null, 2), { expirationTtl: ttl });
-            }
-          } catch {
-            // 重建失败不影响保存结果，客户端下次请求会自己重建
+        try {
+          const src = visible.length || feeds.length
+            ? await build(visible, env, { proxy })
+            : null;
+          if (src) {
+            delete src._incomplete;
+            const srcKey = `src:main:${prerelease ? '1' : ''}`;
+            const payload = {
+              ...src,
+              _cfgRepos: visible.join(','),
+              _cfgFeeds: feeds.length ? feeds.join(',') : '',
+              _cfgName: sourceName,
+            };
+            await env.CACHE.put(srcKey, JSON.stringify(payload, null, 2), { expirationTtl: ttl });
+          } else {
+            // 列表空了：把主源缓存清掉，避免返回旧的 App 列表
+            await env.CACHE.delete(`src:main:${prerelease ? '1' : ''}`).catch(() => {});
+            await env.CACHE.delete(`src:main:${prerelease ? '1' : ''}:plain`).catch(() => {});
           }
+        } catch {
+          // 重建失败不影响保存结果，客户端下次请求会自己重建
         }
       }
       return new Response(JSON.stringify({

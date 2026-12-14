@@ -35,6 +35,26 @@ button.danger{background:transparent;color:#dc2626;border:1px solid #dc2626;font
 code{background:var(--line);border-radius:6px;padding:2px 6px;font-size:12.5px;word-break:break-all}
 .hide{display:none}
 input[type=checkbox]{width:18px;height:18px;min-height:0;padding:0;margin:0;flex:0 0 auto;accent-color:var(--accent)}
+/* 分组折叠 */
+details.group{border:1px solid var(--line);border-radius:12px;margin-bottom:14px;background:var(--card);overflow:hidden}
+details.group>summary{list-style:none;cursor:pointer;padding:14px 16px;font-size:15px;font-weight:600;display:flex;align-items:center;gap:8px;user-select:none}
+details.group>summary::-webkit-details-marker{display:none}
+details.group>summary::before{content:'▸';color:var(--muted);font-size:12px;transition:transform .15s}
+details.group[open]>summary::before{transform:rotate(90deg)}
+details.group>summary .cnt{margin-left:auto;font-size:12px;font-weight:400;color:var(--muted)}
+details.group .body{padding:0 16px 4px}
+details.group .card{border:0;background:transparent;padding:14px 0;margin:0;border-top:1px solid var(--line)}
+details.group .card:first-child{border-top:0}
+/* 顶部快速导航 */
+nav.tabs{display:flex;gap:8px;margin:0 0 16px;flex-wrap:wrap}
+nav.tabs a{font-size:13px;padding:7px 12px;border-radius:999px;border:1px solid var(--line);color:var(--fg);text-decoration:none;background:var(--card)}
+nav.tabs a:hover{border-color:var(--accent);color:var(--accent)}
+/* 状态条 */
+.banner{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:14px;font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.banner.ok{border-color:#16a34a33;background:#16a34a0d}
+.banner.warn{border-color:#f59e0b55;background:#f59e0b0d}
+.banner .dot{width:8px;height:8px;border-radius:50%;background:#16a34a;flex:0 0 auto}
+.banner.warn .dot{background:#f59e0b}
 </style>
 
 <h1>源管理</h1>
@@ -53,8 +73,19 @@ input[type=checkbox]{width:18px;height:18px;min-height:0;padding:0;margin:0;flex
 
 <!-- 管理 -->
 <div id="panel" class="hide">
-  <div class="card">
-    <label>添加仓库</label>
+  <div id="summary" class="banner"></div>
+
+  <nav class="tabs">
+    <a href="#g-repos">仓库</a>
+    <a href="#g-settings">源设置</a>
+    <a href="#g-connect">源地址</a>
+  </nav>
+
+  <details class="group" id="g-repos" open>
+    <summary>仓库 <span class="cnt" id="cntRepos"></span></summary>
+    <div class="body">
+      <div class="card">
+        <label>添加仓库</label>
     <input id="addInput" placeholder="owner/repo，或粘贴 GitHub 地址">
     <div class="row" style="margin-top:10px">
       <button id="addBtn">添加</button>
@@ -109,7 +140,12 @@ input[type=checkbox]{width:18px;height:18px;min-height:0;padding:0;margin:0;flex
     </div>
     <div id="importMsg" class="msg"></div>
   </div>
+    </div>
+  </details>
 
+  <details class="group" id="g-settings">
+    <summary>源设置 <span class="cnt">名称 · 预发布 · Token · 刷新间隔 · 镜像</span></summary>
+    <div class="body">
   <div class="card">
     <label>GitHub 镜像加速</label>
     <div class="hint" style="margin:0 0 10px">
@@ -132,7 +168,7 @@ input[type=checkbox]{width:18px;height:18px;min-height:0;padding:0;margin:0;flex
   </div>
 
   <div class="card">
-    <label>源设置</label>
+    <label>名称与预发布</label>
     <div class="hint" style="margin:0 0 10px">显示在 AltStore / SideStore 里的源名称。</div>
     <div class="row" style="align-items:center;flex-wrap:wrap">
       <input id="nameInput" placeholder="My Apps" style="flex:1;min-width:140px">
@@ -186,10 +222,18 @@ input[type=checkbox]{width:18px;height:18px;min-height:0;padding:0;margin:0;flex
     <div id="ttlMsg" class="msg"></div>
   </div>
 
+    </div>
+  </details>
+
+  <details class="group" id="g-connect">
+    <summary>源地址</summary>
+    <div class="body">
   <div class="card">
     <label>源地址</label>
     <div id="srcUrl" style="font-size:13px;word-break:break-all;color:var(--muted)">—</div>
   </div>
+    </div>
+  </details>
 </div>
 
 <script>
@@ -279,6 +323,8 @@ async function load(quiet) {
     renderProxy();
     renderTtl();
     renderName();
+    renderToken();     // 漏了这一行 → 改完名称后 token 提示不会刷新
+    renderSummary();
     if (!quiet) setBusy(false, '');
   } catch (e) {
     setBusy(false, '', false);
@@ -312,6 +358,8 @@ async function save(note) {
     renderProxy();
     renderTtl();
     renderName();
+    renderToken();
+    renderSummary();
     setBusy(true, '已保存，正在刷新源…');
     // 保存时后端已经重建过主源，这里再拉一次确认最终状态
     await load(true);
@@ -710,11 +758,9 @@ $('loginBtn').onclick = async () => {
   localStorage.setItem(storeKey, key);
   $('loginBtn').disabled = true;
   try {
-    const j = await api('/config');
-    state.watch = j.watch || [];
-    state.exclude = j.exclude || [];
-    state.feeds = j.feeds || [];
-    state.proxy = j.proxy || '';
+    // 用 load() 统一赋值，别在这里单独写一遍 —— 之前漏了 ttl/name/prerelease/token，
+    // 登录后改配置会把它们提交成初始值（比如把源名称清空）
+    await load(true);
     showPanel();
   } catch (e) {
     localStorage.removeItem(storeKey);
@@ -724,6 +770,17 @@ $('loginBtn').onclick = async () => {
   }
 };
 $('key').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('loginBtn').click(); });
+
+// 顶部导航：点哪个就展开哪个分组（details 默认收起，点导航要能打开）
+document.querySelectorAll('nav.tabs a').forEach((a) => {
+  a.onclick = (e) => {
+    e.preventDefault();
+    const el = document.querySelector(a.getAttribute('href'));
+    if (!el) return;
+    el.open = true;
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+});
 
 $('addBtn').onclick = async () => {
   const slug = parseRepo($('addInput').value);
@@ -750,6 +807,41 @@ function showPanel() {
   renderTtl();
   renderName();
   renderToken();
+  renderSummary();
+}
+
+// 顶部的状态概览：仓库数 / 外部源数 / 名称 / 缓存时间 / 镜像 / Token
+function renderSummary() {
+  const el = $('summary');
+  if (!el) return;
+  const repos = (state.watch || []).length;
+  const hidden = (state.watch || []).filter((r) => (state.exclude || []).includes(r)).length;
+  const feeds = (state.feeds || []).length;
+  const total = repos - hidden + feeds;
+  const t = state.token || {};
+  const warns = [];
+  if (!t.set) warns.push('未填 GitHub Token');
+  if (feeds && !repos) warns.push('只有外部源');
+
+  const bits = [];
+  bits.push(`<span><b>${total}</b> 个 App</span>`);
+  bits.push(`<span>${repos} 仓库${hidden ? `（隐藏 ${hidden}）` : ''}${feeds ? ` + ${feeds} 外部源` : ''}</span>`);
+  if (state.name) bits.push(`<span>名称：${escapeHtml(state.name)}</span>`);
+  bits.push(`<span>缓存 ${state.ttl || 600} 秒</span>`);
+  bits.push(`<span>${state.proxy ? '镜像：' + escapeHtml(state.proxy) : '直连'}</span>`);
+
+  const cls = warns.length ? 'warn' : 'ok';
+  el.className = 'banner ' + cls;
+  el.innerHTML = `<span class="dot"></span>${bits.join('')}` +
+    (warns.length ? `<span style="color:#b45309">！${warns.join('；')}</span>` : '');
+
+  // 分组标题上的计数
+  const cr = $('cntRepos');
+  if (cr) cr.textContent = `${repos} 个仓库${feeds ? ` · ${feeds} 个外部源` : ''}`;
+}
+
+function escapeHtml(x) {
+  return String(x == null ? '' : x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 function logout() {
   localStorage.removeItem(storeKey);
