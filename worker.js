@@ -60,12 +60,14 @@ const SUBREQ_LIMIT = 50;
 const SUBREQ_RESERVE = 8;   // 给外部源和零散请求留的余量
 const REPO_FIXED_COST = 3;  // repo + releases + tree
 const COST_PER_VERSION = 2; // 每个版本读 IPA 要 2 个请求
-const MAX_VERSIONS = 1;     // 只要最新版
+const MAX_VERSIONS = 1;     // 每个仓库只取最新版
+// 缓存结构版本：改了 app 的字段结构（比如 subtitle 规则）就 +1，旧的单仓库缓存自动失效
+const CACHE_SCHEMA = 2;
 
 async function buildOne(repo, env, plain, force, maxVersions = MAX_VERSIONS, proxy = '') {
   // 预发布开关：管理页可配（KV config:prerelease），没有则退回环境变量
   const pre = (await getPrerelease(env)) ? '1' : '';
-  const key = `repo:${repo}:${plain ? 'plain' : 'md'}:${pre}:v${MAX_VERSIONS}`;
+  const key = `repo:${repo}:${plain ? 'plain' : 'md'}:${pre}:v${MAX_VERSIONS}:s${CACHE_SCHEMA}`;
   if (env.CACHE && !force) {
     const hit = await env.CACHE.get(key);
     if (hit) {
@@ -133,7 +135,7 @@ async function build(repos, env, opts = {}) {
   const pending = [];
   if (env.CACHE) {
     await Promise.all(repos.map(async (repo, i) => {
-      const key = `repo:${repo}:${plain ? 'plain' : 'md'}:${pre}:v${MAX_VERSIONS}`;
+      const key = `repo:${repo}:${plain ? 'plain' : 'md'}:${pre}:v${MAX_VERSIONS}:s${CACHE_SCHEMA}`;
       try {
         const hit = await env.CACHE.get(key);
         if (hit) {
@@ -427,12 +429,12 @@ export default {
 
         for (const repo of removed) {
           // 仓库被移除：清掉它的单仓库缓存（两种模式 + 带不带 prerelease）
-          toDelete.push(`repo:${repo}:md::v${MAX_VERSIONS}`);
-          toDelete.push(`repo:${repo}:plain::v${MAX_VERSIONS}`);
+          toDelete.push(`repo:${repo}:md::v${MAX_VERSIONS}:s${CACHE_SCHEMA}`);
+          toDelete.push(`repo:${repo}:plain::v${MAX_VERSIONS}:s${CACHE_SCHEMA}`);
           // 预发布开和关的两种键都删掉，避免切换开关后读到旧缓存
           for (const pre of ['', '1']) {
-            toDelete.push(`repo:${repo}:md:${pre}:v${MAX_VERSIONS}`);
-            toDelete.push(`repo:${repo}:plain:${pre}:v${MAX_VERSIONS}`);
+            toDelete.push(`repo:${repo}:md:${pre}:v${MAX_VERSIONS}:s${CACHE_SCHEMA}`);
+            toDelete.push(`repo:${repo}:plain:${pre}:v${MAX_VERSIONS}:s${CACHE_SCHEMA}`);
           }
         }
 

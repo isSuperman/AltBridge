@@ -54,4 +54,31 @@ function toPlainText(body, { maxLen = 2000 } = {}) {
   return s;
 }
 
-export { normalizeMarkdown, toPlainText };
+/**
+ * 副标题：从完整描述里提炼一句话。
+ * 客户端会把 subtitle 和 localizedDescription 都显示出来，
+ * 如果两处填同一段话，用户就会看到「两遍应用简介」。
+ *
+ * 规则：取第一句（。！？.!? 或换行），去掉 Markdown 标记，超长截断。
+ */
+function toSubtitle(body, fallback = '', { maxLen = 60 } = {}) {
+  let s = toPlainText(normalizeMarkdown(String(body || '')));
+  // 只取第一段
+  s = s.split(/\n\s*\n/)[0] || '';
+  // 再取第一句
+  const m = s.match(/^[\s\S]*?[。！？!?](?![^（(]*[)）])/);
+  if (m) s = m[0];
+  s = s.replace(/\s+/g, ' ').trim().replace(/[。．]$/, '');
+  if (!s) return String(fallback || '').trim() || '来自 GitHub Release';
+  if (s.length > maxLen) {
+    const cut = s.slice(0, maxLen);
+    // 尽量在空格处断开，不要切断英文单词；中文没有空格就直接截
+    const sp = cut.lastIndexOf(' ');
+    const at = sp > maxLen * 0.6 ? cut.slice(0, sp) : cut;
+    s = at.trimEnd().replace(/[,，、;；:：\-]+$/, '') + '…';
+  }
+  return s;
+}
+
+export { normalizeMarkdown, toPlainText, toSubtitle };
+

@@ -10,7 +10,7 @@
 
 import { readInfoPlist, readCentralDirectory } from './ipa.mjs';
 import { parsePlist } from './bplist.mjs';
-import { normalizeMarkdown, toPlainText } from './desc.mjs';
+import { normalizeMarkdown, toPlainText, toSubtitle } from './desc.mjs';
 import { resolveIcon, avatarFallback } from './icon.mjs';
 
 const UA = { 'user-agent': 'gh-source/1.0' };
@@ -59,6 +59,23 @@ function versionDescription(releaseBody, appName, plain) {
 }
 
 // ---------- 单个应用 ----------
+
+/**
+ * 副标题。客户端会同时显示 subtitle 和 localizedDescription，
+ * 两段内容完全一样时用户会看到「简介说了两遍」。
+ *
+ * 所以：描述够长（>70 字）→ 取第一句当副标题；
+ *      描述本身就很短 → 副标题改用开发者/仓库信息，避免和正文撞车。
+ */
+function subtitleOf(summary, name, owner) {
+  const full = toPlainText(normalizeMarkdown(summary));
+  if (full.length > 70) {
+    const sub = toSubtitle(summary, '');
+    // 截短后如果仍然和正文一样（极少见），也走下面的兜底
+    if (sub && sub !== full) return sub;
+  }
+  return `${name} · by ${owner}`;
+}
 
 /**
  * 把一个 GitHub 仓库的 Releases 转成一个 AltStore app 对象。
@@ -157,16 +174,19 @@ export async function buildApp(repo, opts = {}) {
   if (!iconURL) iconURL = avatarFallback(repo) || '';
 
   const summary = String(info.description || '').trim();
+  const fallback = `${name} —— 来自 ${repo} 的 GitHub Release`;
+  const owner = info.owner && info.owner.login ? info.owner.login : repo.split('/')[0];
 
+  // 副标题和简介必须是不同的东西，否则客户端会把同一段话显示两遍：
+  //   subtitle          → 一句话，取描述的第一句，截到 60 字左右
+  //   localizedDescription → 完整描述（仓库 About 原文）
   const app = {
     name,
     bundleIdentifier,
-    developerName: info.owner && info.owner.login ? info.owner.login : repo.split('/')[0],
-    subtitle: summary || `${name} —— 来自 ${repo} 的 GitHub Release`,
-    // 应用简介：仓库 About（取不到则一句话兜底）
-    localizedDescription: plain
-      ? toPlainText(summary || `${name} —— 来自 ${repo} 的 GitHub Release`)
-      : summary || `${name} —— 来自 ${repo} 的 GitHub Release`,
+    developerName: owner,
+    // 描述本身很短时，副标题再抄一遍就等于重复显示 —— 改用开发者信息
+    subtitle: subtitleOf(summary, name, owner),
+    localizedDescription: plain ? toPlainText(summary || fallback) : (summary || fallback),
     iconURL,
     tintColor: '1F6FEB',
     category: 'Developer',
