@@ -25,6 +25,26 @@ jobs:
     steps:
       - checkout
 
+      # 是否要构建：只有两种情况
+      #   1) 打了 v 开头的 tag
+      #   2) 手动触发时把参数 build 设为 true
+      # 否则提前退出（不构建，省钱）
+      # 注意：不用 workflow filters 的表达式来判断 —— 实测那种写法
+      # 会让 CircleCI 编译出空的 jobs，连 workflow 都不生成。
+      - run:
+          name: 判断是否需要构建
+          command: |
+            if [ -n "$CIRCLE_TAG" ] && echo "$CIRCLE_TAG" | grep -qE '^v'; then
+              echo "tag 触发：$CIRCLE_TAG → 开始构建"
+              exit 0
+            fi
+            if [ "${{ pipeline.parameters.build }}" = "true" ]; then
+              echo "手动触发（build=true）→ 开始构建"
+              exit 0
+            fi
+            echo "普通 push，不构建。跳过剩余步骤。"
+            circleci-agent step halt
+
       - setup_remote_docker:
           docker_layer_caching: false
 
@@ -74,10 +94,3 @@ workflows:
   build:
     jobs:
       - build-image:
-          filters:
-            # 两种情况才构建：手动触发时把参数 build 设为 true，或者打了 v 开头的 tag。
-            # 普通 push 两者都不满足 → 不构建，不消耗额度。
-            branches:
-              only: pipeline.parameters.build == true or pipeline.git.tag starts-with "v"
-            tags:
-              only: /^v.*/
