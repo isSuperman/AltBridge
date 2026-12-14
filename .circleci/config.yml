@@ -1,0 +1,83 @@
+# CircleCI 配置 — 构建 AltBridge 的 Docker 镜像并上传到 GitHub Release
+#
+# 触发方式（按需运行，普通 push 不构建、不消耗额度）：
+#   1. 打 tag：git tag v2.0.0 && git push origin v2.0.0
+#   2. 或网页点 "Run pipeline" → 把参数 build 选成 true
+#
+# 产物：altbridge-amd64.tar → 上传到同名 GitHub Release 的附件
+# 群晖导入：Docker 套件 → 映像 → 新增 → 从文件添加
+#
+# 需要在 CircleCI 项目设置里配环境变量：GITHUB_TOKEN（GitHub 个人访问令牌）
+
+version: 2.1
+
+parameters:
+  build:
+    type: boolean
+    default: false
+    description: "手动触发时设为 true 才会构建；打 v* tag 也自动构建"
+
+jobs:
+  build-image:
+    docker:
+      - image: cimg/base:stable
+    resource_class: medium
+    steps:
+      - checkout
+
+      - setup_remote_docker:
+          docker_layer_caching: false
+
+      - run:
+          name: 构建镜像（linux/amd64）
+          command: docker build --platform linux/amd64 -t altbridge:amd64 .
+
+      - run:
+          name: 冒烟测试
+          command: |
+            set -e
+            docker run -d --name smoke -p 8080:8080 \
+              -e ADMIN_KEY=smoke -e DATA_DIR=/data altbridge:amd64
+            ok=0
+            for i in $(seq 1 30); do
+              if curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/admin | grep -q 200; then
+                ok=1; break
+              fi
+              sleep 1
+            done
+            docker logs smoke | head -20
+            docker rm -f smoke
+            if [ "$ok" = "1" ]; then
+              echo "健康检查通过"
+            else
+              echo "健康检查超时" >&2
+              exit 1
+            fi
+
+      - run:
+          name: 导出镜像 tar
+          command: |
+            docker save altbridge:amd64 -o altbridge-amd64.tar
+            ls -lh altbridge-amd64.tar
+
+      - store_artifacts:
+          path: altbridge-amd64.tar
+          destination: altbridge-amd64.tar
+
+      - run:
+          name: 上传到 GitHub Release
+          command: |
+            # 优先用 tag；手动触发（没有 tag）时用 build-<日期>
+            python3 .circleci/upload_release.py altbridge-amd64.tar
+
+workflows:
+  build:
+    jobs:
+      - build-image:
+          filters:
+            # 两种情况才构建：手动触发时把参数 build 设为 true，或者打了 v 开头的 tag。
+            # 普通 push 两者都不满足 → 不构建，不消耗额度。
+            branches:
+              only: pipeline.parameters.build == true or pipeline.git.tag starts-with "v"
+            tags:
+              only: /^v.*/

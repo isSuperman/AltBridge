@@ -7,3 +7,5 @@ data/
 altbridge.mjs
 worker.bundle.js
 worker.bundle.min.js
+__pycache__/
+*.pyc
