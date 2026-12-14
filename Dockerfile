@@ -40,6 +40,9 @@ ENV TZ=Asia/Shanghai \
 RUN mkdir -p /data && chown -R node:node /data
 
 COPY --from=build --chown=node:node /app/altbridge.mjs /app/altbridge.mjs
+# 入口脚本：不依赖 PATH（群晖 GUI 创建容器时可能把 PATH 覆盖掉）
+COPY --chown=node:node server/start.sh /app/start.sh
+RUN chmod +x /app/start.sh
 
 USER node
 VOLUME ["/data"]
@@ -47,6 +50,8 @@ EXPOSE 8080
 
 # 健康检查：管理页返回 200 即视为存活
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/admin').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+  CMD /usr/local/bin/node -e "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/admin').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
-CMD ["node", "/app/altbridge.mjs"]
+# 入口用脚本而不是直接调 node：脚本里走绝对路径，不依赖 PATH。
+# 这样即使群晖把 PATH 覆盖掉、或者 GUI 清了 CMD，也能正常起来。
+ENTRYPOINT ["/app/start.sh"]
