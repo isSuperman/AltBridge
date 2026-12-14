@@ -143,11 +143,13 @@ server.requestTimeout = 0;
 server.headersTimeout = 60_000;
 
 server.listen(PORT, '0.0.0.0', () => {
+  startPrefetch();
 
   console.log(`AltBridge 已启动`);
   console.log(`  地址     http://0.0.0.0:${PORT}/`);
   console.log(`  管理页   http://<你的IP>:${PORT}/admin   （密钥见下）`);
   console.log(`  管理密钥 ${ADMIN_KEY}`);
+  console.log(`  预热     缓存过期后自动重建（每 ${PREFETCH_CHECK_MS / 1000} 秒检查一次）`);
   console.log(`  数据     ${DATA_DIR}`);
   console.log(`  缓存     ${CACHE_DIR}`);
   if (!process.env.ADMIN_KEY) {
@@ -157,6 +159,72 @@ server.listen(PORT, '0.0.0.0', () => {
     console.log(`  提示     未设 GH_TOKEN，受 GitHub 每小时 60 次限额 —— 可稍后在管理页填写`);
   }
 });
+
+// ---------- 后台定时预热主源 ----------
+//
+// 主源缓存 TTL 到期后，如果没人访问，缓存就一直是旧的；
+// 第一个来访的客户端要么等重建（慢），要么拿到 STALE 的旧数据。
+// 这里在后台按 TTL 的节奏主动刷一遍，让缓存始终是热的。
+//
+// 只预热**主源**（客户端实际会请求的那个），不预热单仓库预览。
+// 注意：这只在 Node/Docker 版有效（Cloudflare 的 Worker 没有常驻进程）。
+// 检查间隔：每 30 秒看一下缓存是不是该刷了（真正的刷新节奏由管理页的 TTL 决定）
+const PREFETCH_CHECK_MS = 30 * 1000;
+// 提前量：缓存还剩不到这么多秒就刷，避免刚好卡在过期那一瞬间
+const PREFETCH_LEAD_SECONDS = 30;
+
+let prefetchTimer = null;
+let prefetching = false;
+
+// 从 KV 里读主源的过期时间，判断要不要预热
+async function mainCacheNeedsRefresh() {
+  // 和 worker.js 里的读取侧保持一致：key = src:main:<预发布标志>
+  let pre = '';
+  try {
+    const v = await CACHE.get('config:prerelease');
+    if (v !== null) pre = v === '1' ? '1' : '';
+  } catch {}
+  const key = `src:main:${pre}`;
+  // 没有 isExpired（比如 Cloudflare KV）就跳过
+  if (typeof CACHE.isExpired !== 'function') return { need: true, key };
+  try {
+    const expired = CACHE.isExpired(key);
+    // 文件不存在也当成需要（首次启动）
+    const raw = await CACHE.get(key, null, { allowExpired: true });
+    return { need: expired || !raw, key, expired, has: !!raw };
+  } catch {
+    return { need: true, key };
+  }
+}
+
+async function prefetchMain() {
+  if (prefetching) return;
+  prefetching = true;
+  const t0 = Date.now();
+  try {
+    const check = await mainCacheNeedsRefresh();
+    if (!check.need) return; // 缓存还新鲜，什么都不做
+    // 用 /refresh：它会绕过缓存直接重建并写回（走 / 的话只会拿到 STALE）
+    const req = new Request(`http://127.0.0.1:${PORT}/refresh`, { headers: { 'user-agent': 'altbridge-prefetch' } });
+    const res = await worker.fetch(req, env, ctx);
+    const cacheState = res.headers.get('x-source-cache') || '';
+    await res.text(); // 消费掉 body，避免泄漏
+    console.log(`[预热] ${new Date().toISOString().slice(11, 19)} ${res.status} ${cacheState} ${Date.now() - t0}ms`);
+  } catch (e) {
+    console.error('[预热] 失败:', e?.message || e);
+  } finally {
+    prefetching = false;
+  }
+}
+
+function startPrefetch() {
+  if (prefetchTimer) return;
+  // 启动后等一会儿再跑第一次，避免和刚启动的其他任务抢资源
+  setTimeout(() => {
+    prefetchMain();
+    prefetchTimer = setInterval(prefetchMain, PREFETCH_CHECK_MS);
+  }, 10 * 1000);
+}
 
 // ---------- 优雅退出：等后台缓存写完 ----------
 for (const sig of ['SIGTERM', 'SIGINT']) {
