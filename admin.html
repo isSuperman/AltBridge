@@ -124,6 +124,7 @@ body.saving button:not(.allow-while-saving){opacity:.5;pointer-events:none}
   <div class="card">
     <div class="row" style="justify-content:space-between;margin-bottom:6px">
       <label style="margin:0">当前仓库（<span id="count">0</span>）</label>
+      <button id="refreshSrcBtn" class="ghost" title="绕过缓存，立刻重新构建源">立即刷新源</button>
       <button id="reloadBtn" class="ghost">刷新</button>
     </div>
     <div id="status" class="msg"></div>
@@ -295,7 +296,7 @@ body.saving button:not(.allow-while-saving){opacity:.5;pointer-events:none}
 })();
 const $ = (id) => document.getElementById(id);
 const storeKey = 'gh-source-admin-key';
-let state = { watch: [], exclude: [], feeds: [], proxy: '', ttl: 600, name: '', prerelease: false, token: {}, defaults: {} };
+let state = { watch: [], exclude: [], feeds: [], proxy: '', ttl: 600, name: '', prerelease: false, token: {}, defaults: {}, cache: null };
 // 记住页面加载时的服务端版本；之后每次响应对比，不一致就提示刷新
 let pageVersion = null;
 
@@ -423,6 +424,7 @@ async function load(quiet) {
     state.prerelease = !!j.prerelease;
     state.token = j.token || {};
     state.defaults = j.defaults || {};
+    state.cache = { state: j.state, ageSeconds: j.ageSeconds, generatedAt: j.generatedAt };
     render();
     renderFeeds();
     renderProxy();
@@ -459,6 +461,7 @@ async function save(note) {
     state.prerelease = !!j.prerelease;
     state.token = j.token || {};
     state.defaults = j.defaults || {};
+    state.cache = { state: j.state, ageSeconds: j.ageSeconds, generatedAt: j.generatedAt };
     render();
     renderFeeds();
     renderProxy();
@@ -486,14 +489,35 @@ async function save(note) {
 
 // 保存后主源会在后台重建。点开源地址确认一下「是不是新的」。
 // 这里不做轮询，只是把状态写清楚。
-let rebuildNoticeTimer = null;
+let rebuildTimer = null;
+let rebuildPolls = 0;
+
+// 保存后主源会在后台重建。轮询 /config 看缓存什么时候变新鲜，
+// 好了就提示一下（最多看 ~60 秒，超了就停，别一直转）。
 function noticeRebuild() {
-  if (rebuildNoticeTimer) clearTimeout(rebuildNoticeTimer);
+  if (rebuildTimer) clearTimeout(rebuildTimer);
+  rebuildPolls = 0;
   const el = $('status');
   if (el) { el.textContent = '已保存，源正在后台重建…'; el.className = 'msg ok'; }
-  rebuildNoticeTimer = setTimeout(() => {
-    if ($('status')) { $('status').textContent = '已保存 ✓'; }
-  }, 2500);
+
+  const poll = async () => {
+    rebuildPolls++;
+    try {
+      const j = await api('/config');
+      if (j.state === 'fresh') {
+        state.cache = { state: j.state, ageSeconds: j.ageSeconds, generatedAt: j.generatedAt };
+        renderSummary();
+        if (el) { el.textContent = '已保存 ✓ 源已就绪'; }
+        return;
+      }
+      if (rebuildPolls >= 30) {  // 约 60 秒
+        if (el) el.textContent = '已保存 ✓（后台仍在重建）';
+        return;
+      }
+    } catch {}
+    rebuildTimer = setTimeout(poll, 2000);
+  };
+  rebuildTimer = setTimeout(poll, 1500);
 }
 
 // 全局保存状态：保存中禁用所有操作按钮（避免连点重复提交）
@@ -925,6 +949,31 @@ $('addBtn').onclick = async () => {
 $('addInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('addBtn').click(); });
 
 $('reloadBtn').onclick = load;
+
+// 立即刷新源：绕过缓存重新构建（/refresh）
+let refreshing = false;
+$('refreshSrcBtn').onclick = async () => {
+  if (refreshing) return;
+  refreshing = true;
+  const btn = $('refreshSrcBtn');
+  const oldText = btn.textContent;
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spin"></span>刷新中';
+  try {
+    const r = await fetch('/refresh?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    const n = (j.apps || []).length;
+    toast(`源已刷新（${n} 个 App）`, 'ok');
+    renderSummary();
+  } catch (e) {
+    toast('刷新失败：' + e.message, 'err', 4000);
+  } finally {
+    btn.textContent = oldText;
+    btn.disabled = false;
+    refreshing = false;
+  }
+};
 $('logoutBtn').onclick = logout;
 
 function showPanel() {
@@ -956,7 +1005,16 @@ function renderSummary() {
   bits.push(`<span><b>${total}</b> 个 App</span>`);
   bits.push(`<span>${repos} 仓库${feeds ? ` + ${feeds} 外部源` : ''}</span>`);
   if (state.name) bits.push(`<span>名称：${escapeHtml(state.name)}</span>`);
-  bits.push(`<span>缓存 ${state.ttl || 600} 秒</span>`);
+  // 缓存新鲜度：fresh/expired/missing
+  const c = state.cache || {};
+  if (c.state === 'fresh') {
+    const age = c.ageSeconds != null ? fmtAge(c.ageSeconds) : '';
+    bits.push(`<span>缓存新鲜${age ? '（' + age + '前构建）' : ''}</span>`);
+  } else if (c.state === 'expired') {
+    bits.push(`<span style="color:#b45309">缓存已过期，正在后台重建…</span>`);
+  } else if (c.state === 'missing') {
+    bits.push(`<span style="color:#b45309">还没有缓存</span>`);
+  }
   bits.push(`<span>${state.proxy ? '镜像：' + escapeHtml(state.proxy) : '直连'}</span>`);
 
   const cls = warns.length ? 'warn' : 'ok';
@@ -967,6 +1025,14 @@ function renderSummary() {
   // 分组标题上的计数
   const cr = $('cntRepos');
   if (cr) cr.textContent = `${repos} 个仓库${feeds ? ` · ${feeds} 个外部源` : ''}`;
+}
+
+// 把秒数转成「N 分钟前」这种
+function fmtAge(sec) {
+  if (sec < 60) return sec + ' 秒';
+  if (sec < 3600) return Math.round(sec / 60) + ' 分钟';
+  if (sec < 86400) return Math.round(sec / 3600) + ' 小时';
+  return Math.round(sec / 86400) + ' 天';
 }
 
 function escapeHtml(x) {

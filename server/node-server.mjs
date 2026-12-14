@@ -144,6 +144,7 @@ server.headersTimeout = 60_000;
 
 server.listen(PORT, '0.0.0.0', () => {
   startPrefetch();
+  startSweep();
 
   console.log(`AltBridge 已启动`);
   console.log(`  地址     http://0.0.0.0:${PORT}/`);
@@ -224,6 +225,22 @@ function startPrefetch() {
     prefetchMain();
     prefetchTimer = setInterval(prefetchMain, PREFETCH_CHECK_MS);
   }, 10 * 1000);
+}
+
+// 过期缓存清理：启动时跑一次，之后每小时一次。
+// 只删「过期超过 1 天」的文件，不影响 stale-while-revalidate 读旧值。
+const SWEEP_INTERVAL = 60 * 60 * 1000;
+function startSweep() {
+  const run = () => {
+    try {
+      const n = CACHE.sweep ? CACHE.sweep() : 0;
+      if (n) console.log(`[清理] 删除了 ${n} 个过期缓存文件`);
+    } catch (e) {
+      console.error('[清理] 失败:', e?.message || e);
+    }
+  };
+  setTimeout(run, 30 * 1000); // 启动后 30 秒先清一次
+  setInterval(run, SWEEP_INTERVAL);
 }
 
 // ---------- 优雅退出：等后台缓存写完 ----------

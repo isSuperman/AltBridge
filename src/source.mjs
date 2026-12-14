@@ -140,6 +140,7 @@ export async function buildApp(repo, opts = {}) {
   const versions = [];
   let hasIpaAsset = false;   // 有 .ipa 资产
   let readFailed = 0;        // 有 ipa 但读 Info.plist 失败（瞬时原因）
+  let lastReadError = '';     // 最近一次失败原因（给用户看）
 
   for (const rel of list) {
     if (versions.length >= maxVersions) break;
@@ -158,7 +159,10 @@ export async function buildApp(repo, opts = {}) {
       if (dict && typeof dict === 'object') {
         meta = { ...dict, bundleIdentifier: dict.CFBundleIdentifier };
       }
-    } catch {
+    } catch (e) {
+      // 别静默吞掉：上次 XML plist 的问题就是被这里吞了，只看到「IPA 读取失败」
+      lastReadError = String((e && e.message) || e);
+      console.warn(`[buildApp] ${repo} 读 Info.plist 失败:`, lastReadError);
       meta = null;
     }
     if (!meta || !meta.bundleIdentifier) { readFailed++; continue; }
@@ -179,7 +183,9 @@ export async function buildApp(repo, opts = {}) {
   if (!versions.length) {
     // 有 ipa 却读不出来 = 瞬时；压根没有 ipa = 永久
     const reason = hasIpaAsset && readFailed > 0 ? 'read-error' : 'no-ipa';
-    fail(reason, reason === 'no-ipa' ? 'Release 里没有 .ipa' : 'IPA 读取失败');
+    fail(reason, reason === 'no-ipa'
+      ? 'Release 里没有 .ipa'
+      : ('IPA 读取失败' + (lastReadError ? `：${lastReadError.slice(0, 120)}` : '')));
   }
 
   const first = versions[0];

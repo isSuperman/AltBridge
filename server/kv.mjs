@@ -54,7 +54,47 @@ export function createFileKV(dir) {
     fs.renameSync(tmp, file);
   };
 
+  // 清掉过期超过 GRACE_MS 的文件。
+  // 为什么不立刻删：stale-while-revalidate 要读旧值（见 readRaw 的注释）。
+  // 但也不能一直留着 —— 删掉的仓库、改过名的键都会积在 cache 目录里。
+  // 给 1 天宽限：过期后 1 天内还可能被当成 stale 读出，之后就没用了。
+  const GRACE_MS = 24 * 60 * 60 * 1000;
+
+  const sweep = () => {
+    let removed = 0;
+    let names;
+    try {
+      names = fs.readdirSync(dir);
+    } catch {
+      return 0;
+    }
+    const now = Date.now();
+    for (const name of names) {
+      // 临时文件（writeAtomic 中途崩了会留下）：超过 10 分钟就清
+      if (name.includes('.tmp')) {
+        try {
+          const st = fs.statSync(path.join(dir, name));
+          if (now - st.mtimeMs > 10 * 60 * 1000) { fs.unlinkSync(path.join(dir, name)); removed++; }
+        } catch {}
+        continue;
+      }
+      if (!name.endsWith('.exp')) continue;
+      try {
+        const f = path.join(dir, name);
+        const exp = Number(fs.readFileSync(f, 'utf8'));
+        if (!exp || now <= exp + GRACE_MS) continue;
+        fs.unlinkSync(f);
+        // 对应的数据文件也一起删
+        try { fs.unlinkSync(path.join(dir, name.slice(0, -4))); } catch {}
+        removed++;
+      } catch {}
+    }
+    return removed;
+  };
+
   return {
+    sweep,
+
     async get(key, type, opts = {}) {
       const txt = readRaw(key, opts);
       if (txt === null) return null;

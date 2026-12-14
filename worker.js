@@ -75,6 +75,28 @@ function rebuildOnce(key, fn) {
   return p;
 }
 
+// 主源缓存状态（给管理页显示用）：
+//   state: 'fresh' | 'expired' | 'missing'
+//   ageSeconds: 距上次构建过了多久
+async function mainCacheState(env, prerelease) {
+  const key = `src:main:${prerelease ? '1' : ''}`;
+  if (!env.CACHE) return { state: 'missing' };
+  try {
+    const raw = await env.CACHE.get(key, null, { allowExpired: true });
+    if (!raw) return { state: 'missing' };
+    const expired = typeof env.CACHE.isExpired === 'function' ? env.CACHE.isExpired(key) : false;
+    let generatedAt = null;
+    try { generatedAt = JSON.parse(raw).generatedAt || null; } catch {}
+    return {
+      state: expired ? 'expired' : 'fresh',
+      generatedAt,
+      ageSeconds: generatedAt ? Math.max(0, Math.round((Date.now() - Date.parse(generatedAt)) / 1000)) : null,
+    };
+  } catch {
+    return { state: 'missing' };
+  }
+}
+
 async function buildOne(repo, env, plain, force, maxVersions = MAX_VERSIONS, proxy = '') {
   // 预发布开关：管理页可配（KV config:prerelease），没有则退回环境变量
   const pre = (await getPrerelease(env)) ? '1' : '';
@@ -127,6 +149,8 @@ async function buildOne(repo, env, plain, force, maxVersions = MAX_VERSIONS, pro
       'no-repo': '仓库不存在',
       private: '私有仓库无法分发',
     }[reason] || `读取失败（${String((e && e.message) || e)}），稍后重试`;
+    // 记一条日志，方便在容器日志里看到到底哪个仓库怎么失败的
+    console.warn(`[buildOne] ${repo}: ${msg}`);
     return { error: msg, cost: REPO_FIXED_COST };
   }
 }
@@ -518,7 +542,7 @@ export default {
               await env.CACHE.delete(`src:main:${prerelease ? '1' : ''}:plain`).catch(() => {});
             }
           } catch {}
-        })();
+        });
         try { ctx.waitUntil(rebuild); } catch { /* 不支持 waitUntil 就让它自己跑完 */ }
       }
       return new Response(JSON.stringify({
@@ -527,6 +551,8 @@ export default {
         defaults: DEFAULTS,
         // 管理页自身的版本（内容哈希）：前端据此发现「服务端更新了，该刷新页面」
         version: ADMIN_VERSION,
+        // 主源缓存状态：给管理页显示「源是否新鲜」（/config 用 GET 时顺便算）
+        ...(await mainCacheState(env, prerelease)),
         imported: imported || undefined,
       }, null, 2), { headers: cors });
     }
