@@ -3,7 +3,7 @@ import { DEFAULTS, getToken, setToken, getTokenStatus, getWatch, getExclude, set
 import { fetchFeed, mergeFeeds } from './src/feeds.mjs';
 import { parseImport } from './src/parse.mjs';
 import { normalizePrefix, benchMirror } from './src/proxy.mjs';
-import { ADMIN_HTML } from './src/admin.mjs';
+import { ADMIN_HTML, ADMIN_VERSION } from './src/admin.mjs';
 // worker.js — GitHub Release → AltStore/SideStore 源，跑在 Cloudflare Workers
 // 部署后：
 //   https://<worker>.<sub>.workers.dev/                源索引（apps.json）
@@ -496,6 +496,8 @@ export default {
         op, watch, exclude, feeds, proxy, ttl, name: sourceName, prerelease,
         token: await getTokenStatus(env),
         defaults: DEFAULTS,
+        // 管理页自身的版本（内容哈希）：前端据此发现「服务端更新了，该刷新页面」
+        version: ADMIN_VERSION,
         imported: imported || undefined,
       }, null, 2), { headers: cors });
     }

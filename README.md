@@ -2,17 +2,17 @@
 
 把 GitHub 仓库的 Release 自动转成 AltStore / SideStore 应用源。
 
-**两种部署方式，同一份代码：**
+**部署方式：Docker（当前主线）**
 
-| 方式 | 适用 | 入口 |
+| 方式 | 状态 | 入口 |
 |---|---|---|
-| **Docker（推荐）** | 群晖 / NAS / 自己的服务器 | `server/node-server.mjs` |
-| Cloudflare Worker（旧） | 不想维护服务器 | `worker.js` |
+| **Docker** | ✅ 主线，持续维护 | `server/node-server.mjs` |
+| Cloudflare Worker | ⏸️ 已搁置（过渡期用过） | `worker.js` |
 
-业务代码只有一份（`worker.js` + `src/`），区别只在外层：
-Worker 由 Cloudflare 调用 `fetch(request, env, ctx)`，Docker 版则用 Node 内置 `http`
-构造同样的对象再调同一个函数。缓存层的 `env.CACHE` 在 Worker 上是 KV，
-在 Docker 版是本地文件（`server/kv.mjs`），接口完全一致。
+业务代码只有一份（`worker.js` + `src/`），外层是适配层：
+Docker 版用 Node 内置 `http` 把请求转成 `fetch(request, env, ctx)` 调同一套逻辑，
+缓存层 `env.CACHE` 用本地文件实现（`server/kv.mjs`）。
+Cloudflare 版（KV + Worker）的代码都还在，只是暂时不再部署。
 
 ---
 
@@ -97,22 +97,14 @@ Token 优先级：管理页设置 > 环境变量 `GH_TOKEN` > 匿名（每小时
 
 默认值集中定义在 `src/watch.mjs` 顶部的 `DEFAULTS` 对象里，改一处即可。
 
----
-|---|---|
-| `PORT` | `8080` | 监听端口 |
-| `ADMIN_KEY` | 自动生成 | 管理页密钥，不设则生成并存入 `/data/admin.key` |
-| `GH_TOKEN` | 空 | 可选。作为初始值，**之后可在管理页里改**。不填受每小时 60 次匿名限额 |
-| `SOURCE_NAME` | `My Apps` | 源名称，显示在 AltStore 里 |
-| `WATCH` | 空 | 首次启动的仓库列表，之后以管理页为准 |
-| `PROXY` | 空 | GitHub 镜像前缀，如 `https://gh-proxy.com/` |
-| `DATA_DIR` | `/data` | 配置与缓存目录（挂载卷） |
-| `CACHE_TTL` | `600` | 主源缓存秒数 |
-
 数据都在 `/data`：`admin.key` 是密钥，`cache/` 是缓存，删了只会重新拉一次。
 
 ---
 
-## Cloudflare Worker（可选，过渡用）
+## Cloudflare Worker（⏸️ 已搁置）
+
+> 这段保留作存档。Cloudflare 免费的 50 子请求上限 / 每日 KV 额度都会限制功能，
+> 所以主线换成 Docker 自托管（不再有这些限制）。
 
 ```bash
 cd appsource && ./bundle.sh     # → worker.bundle.js
@@ -129,8 +121,9 @@ cd appsource && ./bundle.sh     # → worker.bundle.js
 appsource/
   worker.js            业务主体（路由 / 缓存 / config 接口）—— 两种部署共用
   server/
-    node-server.mjs    Node HTTP 服务器（Docker 入口）
+    node-server.mjs    Node HTTP 服务器（Docker 入口）+ 后台定时预热
     kv.mjs             用本地文件实现的 KV 兼容层
+    start.sh           容器入口脚本（修 /data 权限 + 降权运行）
     worker-entry.mjs   统一入口
   src/source.mjs       buildApp / buildSource
   src/icon.mjs         图标：仓库源码 AppIcon → owner 头像
@@ -145,6 +138,7 @@ appsource/
   stubs/empty-fs.mjs   bplist-parser 的 node:fs 打桩（仅 Worker 构建用）
   bundle.sh            打 Worker 单文件 worker.bundle.js
   build-node.sh        打 Node 单文件 altbridge.mjs
+  gen-admin.mjs        把 admin.html 包成 src/admin.mjs（含版本哈希）
   Dockerfile           多阶段构建
   docker-compose.yml   一键起服务
   export-image.sh      构建并导出镜像 tar
@@ -198,17 +192,34 @@ deflate）。系统解码器不认，还原要解压 → 改像素 → 重压缩
 
 ## 管理页（/admin）
 
-打开 `https://<worker>/admin`，输入 ADMIN_KEY 登录，然后直接在网页上：
+打开 `http://<你的IP>:8080/admin`，输入 ADMIN_KEY 登录后直接操作。
 
+界面分三组（顶部有状态条 + 胶囊导航，分组可折叠）：
+
+**仓库**
 | 操作 | 说明 |
 |---|---|
 | 添加 | 填 `owner/repo` 或直接粘贴 GitHub 地址 |
-| 上移 / 下移 | 调整 App 在源里的显示顺序 |
-| 隐藏 / 显示 | 从源里去掉但不删记录（对应 exclude） |
-| 删除 | 从列表里彻底移除 |
-| 实时编辑 | 改完自动保存，同时清 `src:` 和 `repo:` 缓存 |
+| ↑ / ↓ | 调整 App 在源里的显示顺序（单行，仓库名在左、按钮在右） |
+| 删除 | 从配置里移除这个仓库 |
+| 外部源 | 填别人做好的 apps.json 链接，原样合并 |
+| 批量导入 / 导出 | 一行一个混合写，自动识别仓库 / 外部源 |
+
+**源设置**
+| 项 | 默认 | 说明 |
+|---|---|---|
+| 源名称 | `My Apps` | AltStore 里显示的标题 |
+| 包含预发布 | 关 | 是否列出 beta / alpha |
+| GitHub Token | 环境变量 | 页面填写/替换/清除，不回显 |
+| 缓存刷新间隔 | 600 秒 | 30 秒 ~ 1 天 |
+| GitHub 镜像 | 直连 | 可测速后再决定 |
+
+**源地址**：显示 `http://<host>/`，粘贴到 SideStore 里。
 
 密钥存在浏览器 localStorage，通过 `X-Admin-Key` 头发送，**不会出现在地址栏**。
+
+改完自动保存并重建缓存，**不用手动刷新**。服务端换了新版本时，
+页面顶部会出现「服务端已更新，点这里刷新页面」的提示（比对版本哈希）。
 
 ### 接口
 
@@ -222,6 +233,33 @@ POST /config  body={"watch":[...],"exclude":[...]}   整体覆盖（管理页用
 
 旧的 `/?ui` 页面已移除，`/?ui` 现在等同于主源。
 
+
+## 缓存策略
+
+写了三件配合起来的事，保证客户端几乎永远不用等：
+
+| 机制 | 作用 |
+|---|---|
+| 主源缓存（默认 600 秒） | 没到期直接返回，0 次 GitHub 请求 |
+| 单仓库缓存（1 小时） | 主源重建时，仓库数据直接从磁盘读，不访问网络 |
+| 过期后 stale-while-revalidate | 缓存到期**不阻塞**：立刻返回旧数据（`x-source-cache: STALE`），后台重建 |
+| 后台定时预热 | 每 30 秒检查，主源过期就自己调 `/refresh` 重建（Docker 版专属） |
+| 请求超时 + 重试 | GitHub 请求 15s 超时、最多重试 2 次（5xx/429 才重试） |
+
+响应头 `x-source-cache` 能看出这次走的哪条路：
+
+| 值 | 含义 |
+|---|---|
+| `HIT` | 缓存命中，从磁盘读 |
+| `STALE` | 缓存在过期了，返回旧数据同时在后台重建 |
+| `MISS` | 没缓存，当场重建 |
+| `REFRESH` | 带 `?refresh` 强制重建 |
+| `PARTIAL` | （仅 CF 版）预算不够，结果不完整 |
+
+**为什么之前会慢**：主源 10 分钟到期后，第一个请求要**同步重建**（实测三个仓库最坏 43 秒）；
+而且 GitHub 请求当时没超时，单仓库能拖到 86 秒。现在这两个问题都没了。
+
+---
 
 ## 外部源合并
 

@@ -1,4 +1,6 @@
 <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="cache-control" content="no-store">
+<meta http-equiv="pragma" content="no-cache">
 <title>源管理</title>
 <style>
 :root{color-scheme:light dark;--bg:#fff;--fg:#111;--muted:#6b7280;--line:#e5e7eb;--card:#fafafa;--accent:#1f6feb}
@@ -24,6 +26,9 @@ button.danger{background:transparent;color:#dc2626;border:1px solid #dc2626;font
 .item .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
 .item .ops{display:flex;gap:6px;flex-shrink:0}
 .item .ops button{min-width:0;text-align:center}
+/* 排序按钮做窄一点，不占地方 */
+.item .ops button.arrow{padding:6px 9px;font-size:13px;line-height:1}
+.item .ops button.arrow:disabled{opacity:.25}
 .item.feed .ops button{flex:0 0 auto;min-width:0}
 .empty{color:var(--muted);font-size:14px;padding:14px 0;text-align:center}
 .msg{font-size:13.5px;margin-top:10px}
@@ -53,9 +58,14 @@ nav.tabs a:hover{border-color:var(--accent);color:var(--accent)}
 .banner.warn{border-color:#f59e0b55;background:#f59e0b0d}
 .banner .dot{width:8px;height:8px;border-radius:50%;background:#16a34a;flex:0 0 auto}
 .banner.warn .dot{background:#f59e0b}
+#stale{display:none}
+#stale.show{display:flex}
 </style>
 
 <h1>源管理</h1>
+<div id="stale" class="banner warn" style="cursor:pointer">
+  <span class="dot"></span>服务端已更新，点这里刷新页面加载新版本
+</div>
 <p class="sub">管理这个源包含哪些 GitHub 仓库</p>
 
 <!-- 登录 -->
@@ -100,7 +110,7 @@ nav.tabs a:hover{border-color:var(--accent);color:var(--accent)}
     <div id="status" class="msg"></div>
     <div id="list"><div class="empty">加载中…</div></div>
     <div class="hint">
-      「删除」会从配置里移除这个仓库。<br>
+      「↑ / ↓」调整在源里的显示顺序；「删除」会从配置里移除这个仓库。<br>
       修改后自动保存，客户端下拉刷新即可看到。
     </div>
   </div>
@@ -238,6 +248,17 @@ nav.tabs a:hover{border-color:var(--accent);color:var(--accent)}
 const $ = (id) => document.getElementById(id);
 const storeKey = 'gh-source-admin-key';
 let state = { watch: [], exclude: [], feeds: [], proxy: '', ttl: 600, name: '', prerelease: false, token: {}, defaults: {} };
+// 记住页面加载时的服务端版本；之后每次响应对比，不一致就提示刷新
+let pageVersion = null;
+
+function checkVersion(j) {
+  if (!j || !j.version) return;
+  if (pageVersion === null) { pageVersion = j.version; return; }
+  if (pageVersion !== j.version) {
+    const el = $('stale');
+    if (el) el.classList.add('show');
+  }
+}
 
 function msg(el, text, kind) {
   el.textContent = text || '';
@@ -307,6 +328,7 @@ async function load(quiet) {
   if (!quiet) setBusy(true, '刷新中…');
   try {
     const j = await api('/config');
+    checkVersion(j);
     state.watch = j.watch || [];
     state.exclude = j.exclude || [];
     state.feeds = j.feeds || [];
@@ -342,6 +364,7 @@ async function save(note) {
       method: 'POST',
       body: JSON.stringify({ watch: state.watch, exclude: state.exclude, feeds: state.feeds, proxy: state.proxy, ttl: state.ttl, name: state.name, prerelease: state.prerelease }),
     });
+    checkVersion(j);
     state.watch = j.watch;
     state.exclude = j.exclude;
     state.feeds = j.feeds || [];
@@ -388,7 +411,7 @@ function render() {
     return;
   }
   list.innerHTML = '';
-  state.watch.forEach((repo) => {
+  state.watch.forEach((repo, i) => {
     const row = document.createElement('div');
     row.className = 'item';
 
@@ -408,12 +431,28 @@ function render() {
       return b;
     };
 
+    ops.appendChild(mk('↑', async () => {
+      if (i === 0) return;
+      state.watch.splice(i - 1, 0, state.watch.splice(i, 1)[0]);
+      await save('正在上移…');
+    }, 'ghost arrow'));
+
+    ops.appendChild(mk('↓', async () => {
+      if (i === state.watch.length - 1) return;
+      state.watch.splice(i + 1, 0, state.watch.splice(i, 1)[0]);
+      await save('正在下移…');
+    }, 'ghost arrow'));
+
     ops.appendChild(mk('删除', async () => {
       if (!confirm('从源里移除 ' + repo + '？')) return;
       state.watch = state.watch.filter((x) => x !== repo);
       state.exclude = state.exclude.filter((x) => x !== repo);
       await save('正在删除…');
     }, 'danger'));
+
+    // 第一个不能上移，最后一个不能下移
+    ops.children[0].disabled = i === 0;
+    ops.children[1].disabled = i === state.watch.length - 1;
 
     row.appendChild(name);
     row.appendChild(ops);
@@ -740,6 +779,8 @@ $('loginBtn').onclick = async () => {
   }
 };
 $('key').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('loginBtn').click(); });
+
+$('stale').onclick = () => location.reload();
 
 // 顶部导航：点哪个就展开哪个分组（details 默认收起，点导航要能打开）
 document.querySelectorAll('nav.tabs a').forEach((a) => {

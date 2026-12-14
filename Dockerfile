@@ -16,7 +16,7 @@ COPY package.json ./
 RUN npm install --no-audit --no-fund \
  && npm install --no-save --no-audit --no-fund esbuild
 
-COPY worker.js admin.html bundle.sh build-node.sh ./
+COPY worker.js admin.html bundle.sh build-node.sh gen-admin.mjs ./
 COPY src ./src
 COPY stubs ./stubs
 COPY server ./server
@@ -24,7 +24,7 @@ COPY server ./server
 # 用 build-node.sh 打单文件，构建参数只在一处定义。
 # 注意 Node 构建不能用 --alias:node:fs=./stubs/empty-fs.mjs，
 # 那个是给 Cloudflare Worker 用的（Worker 没有 fs），Node 侧需要真实 fs。
-RUN ESBUILD=./node_modules/.bin/esbuild ./build-node.sh
+RUN node gen-admin.mjs && ESBUILD=./node_modules/.bin/esbuild ./build-node.sh
 
 # ---------- 运行阶段 ----------
 FROM node:22-alpine

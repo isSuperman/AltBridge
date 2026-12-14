@@ -10,6 +10,9 @@
 set -e
 cd "$(dirname "$0")"
 
+# 先重新生成 src/admin.mjs（含内容哈希版本号）
+node gen-admin.mjs
+
 ESBUILD="${ESBUILD:-esbuild}"
 if ! command -v "$ESBUILD" >/dev/null 2>&1; then
   ESBUILD="./node_modules/.bin/esbuild"
