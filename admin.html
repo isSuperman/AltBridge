@@ -147,6 +147,21 @@ input[type=checkbox]{width:18px;height:18px;min-height:0;padding:0;margin:0;flex
       勾选后会连 prerelease 的 Release 一起列出来；改完需要重建缓存，会稍慢一点。
     </div>
     <div id="nameMsg" class="msg"></div>
+
+    <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--line)">
+      <label style="margin-bottom:4px">GitHub Token</label>
+      <div class="hint" style="margin:0 0 8px">
+        不填会受 GitHub 每小时 <b>60 次</b>匿名限额，仓库多了会拉不全。
+        在 GitHub → Settings → Developer settings → Personal access tokens 生成，
+        勾选 <code>public_repo</code> 即可。
+      </div>
+      <div class="row" style="align-items:center;flex-wrap:wrap">
+        <input id="tokenInput" type="password" placeholder="留空 = 不修改" style="flex:1;min-width:160px" autocomplete="off">
+        <button id="tokenSaveBtn">保存</button>
+        <button id="tokenClearBtn" class="ghost">清除</button>
+      </div>
+      <div id="tokenMsg" class="msg"></div>
+    </div>
   </div>
 
   <div class="card">
@@ -180,7 +195,7 @@ input[type=checkbox]{width:18px;height:18px;min-height:0;padding:0;margin:0;flex
 <script>
 const $ = (id) => document.getElementById(id);
 const storeKey = 'gh-source-admin-key';
-let state = { watch: [], exclude: [], feeds: [], proxy: '', ttl: 600, name: '', prerelease: false, defaults: {} };
+let state = { watch: [], exclude: [], feeds: [], proxy: '', ttl: 600, name: '', prerelease: false, token: {}, defaults: {} };
 
 function msg(el, text, kind) {
   el.textContent = text || '';
@@ -257,6 +272,7 @@ async function load(quiet) {
     state.ttl = j.ttl || 600;
     state.name = j.name || '';
     state.prerelease = !!j.prerelease;
+    state.token = j.token || {};
     state.defaults = j.defaults || {};
     render();
     renderFeeds();
@@ -289,6 +305,7 @@ async function save(note) {
     state.ttl = j.ttl || 600;
     state.name = j.name || '';
     state.prerelease = !!j.prerelease;
+    state.token = j.token || {};
     state.defaults = j.defaults || {};
     render();
     renderFeeds();
@@ -554,6 +571,55 @@ $('nameResetBtn').onclick = async () => {
 };
 $('nameInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('nameSaveBtn').click(); });
 
+function renderToken() {
+  const t = state.token || {};
+  const el = $('tokenMsg');
+  if (!t.set) {
+    msg(el, '未设置 —— 正在使用匿名额度（每小时 60 次）', 'err');
+  } else if (t.source === 'env') {
+    msg(el, '已设置（来自环境变量 GH_TOKEN ' + (t.hint || '') + '）', 'ok');
+  } else {
+    msg(el, '已设置（' + (t.hint || '') + '）', 'ok');
+  }
+}
+async function applyToken(value, note) {
+  if (saving) return;
+  saving = true;
+  setBusy(true, note);
+  try {
+    const j = await api('/config', {
+      method: 'POST',
+      body: JSON.stringify({
+        watch: state.watch, exclude: state.exclude, feeds: state.feeds,
+        proxy: state.proxy, ttl: state.ttl, name: state.name,
+        prerelease: state.prerelease, token: value,
+      }),
+    });
+    state.token = j.token || {};
+    $('tokenInput').value = '';
+    renderToken();
+    setBusy(false, '已保存 ✓');
+  } catch (e) {
+    setBusy(false, '保存失败：' + e.message, true);
+  } finally {
+    saving = false;
+  }
+}
+$('tokenSaveBtn').onclick = () => {
+  const v = $('tokenInput').value.trim();
+  if (!v) { msg($('tokenMsg'), '请先填写 token', 'err'); return; }
+  if (!/^(gh[pousr]_|github_pat_)/.test(v)) {
+    msg($('tokenMsg'), '格式看起来不对，通常以 ghp_ 或 github_pat_ 开头', 'err');
+    return;
+  }
+  applyToken(v, '正在校验并保存…');
+};
+$('tokenClearBtn').onclick = () => {
+  if (!confirm('清除已保存的 token？清除后会回到匿名额度（每小时 60 次）。')) return;
+  applyToken('', '正在清除…');
+};
+$('tokenInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('tokenSaveBtn').click(); });
+
 function fmtTtl(n) {
   n = Number(n) || 600;
   if (n < 60) return n + ' 秒';
@@ -683,6 +749,7 @@ function showPanel() {
   renderProxy();
   renderTtl();
   renderName();
+  renderToken();
 }
 function logout() {
   localStorage.removeItem(storeKey);

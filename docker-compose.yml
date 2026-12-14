@@ -11,7 +11,7 @@ services:
       TZ: Asia/Shanghai
       # 管理页密钥；留空则首次启动自动生成并打印在日志里（存在 /data/admin.key）
       # ADMIN_KEY: 改成你自己的密钥
-      # GitHub token：强烈建议填，否则受每小时 60 次限额（public_repo 权限即可）
+      # GitHub token 也可以在管理页里填，这里设了只作为初始值（public_repo 权限即可）
       # GH_TOKEN: ghp_xxxxxxxxxxxx
     volumes:
       # 配置与缓存都落在这里，删容器不丢

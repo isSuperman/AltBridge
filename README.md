@@ -72,7 +72,7 @@ docker run -d --name altbridge \
 |---|---|---|
 | `PORT` | `8080` | 监听端口 |
 | `ADMIN_KEY` | 自动生成 | 管理页密钥；不设则生成并存入 `/data/admin.key`，重启不变 |
-| `GH_TOKEN` | 空 | **强烈建议填**。不填受每小时 60 次匿名限额 |
+| `GH_TOKEN` | 空 | 可选。作为初始值，**之后可在管理页里改**。不填受每小时 60 次匿名限额 |
 | `DATA_DIR` | `/data` | 配置与缓存目录（挂载卷） |
 | `CACHE_DIR` | `<DATA_DIR>/cache` | 缓存目录，一般不用改 |
 
@@ -88,6 +88,10 @@ docker run -d --name altbridge \
 | GitHub 镜像 | 直连 | 代理前缀，可在页面「测速」后决定用不用 |
 | 缓存刷新间隔 | `600` 秒 | 主源多久重建一次（30 秒 ~ 1 天） |
 | 包含预发布 | 关 | 是否连 beta / alpha 版本一起列出 |
+| GitHub Token | 环境变量 | 页面里填写/替换/清除，**不会回显**，只显示 `ghp_…5Kxy` |
+
+Token 优先级：管理页设置 > 环境变量 `GH_TOKEN` > 匿名（每小时 60 次）。
+清除页面里的 token 会回退到环境变量，而不是直接变匿名。
 
 每一项都有「恢复默认」按钮，页面上会标明当前是默认值还是自定义的。
 
@@ -97,7 +101,7 @@ docker run -d --name altbridge \
 |---|---|
 | `PORT` | `8080` | 监听端口 |
 | `ADMIN_KEY` | 自动生成 | 管理页密钥，不设则生成并存入 `/data/admin.key` |
-| `GH_TOKEN` | 空 | **强烈建议填**。不填受每小时 60 次匿名限额 |
+| `GH_TOKEN` | 空 | 可选。作为初始值，**之后可在管理页里改**。不填受每小时 60 次匿名限额 |
 | `SOURCE_NAME` | `My Apps` | 源名称，显示在 AltStore 里 |
 | `WATCH` | 空 | 首次启动的仓库列表，之后以管理页为准 |
 | `PROXY` | 空 | GitHub 镜像前缀，如 `https://gh-proxy.com/` |

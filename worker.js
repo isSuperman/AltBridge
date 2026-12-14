@@ -1,5 +1,5 @@
 import { buildSource, buildApp, findIcon, fallbackIcon } from './src/source.mjs';
-import { DEFAULTS, getWatch, getExclude, setWatch, setExclude, getFeeds, setFeeds, getProxy, setProxy, getTtl, setTtl, getName, setName, getPrerelease, setPrerelease } from './src/watch.mjs';
+import { DEFAULTS, getToken, setToken, getTokenStatus, getWatch, getExclude, setWatch, setExclude, getFeeds, setFeeds, getProxy, setProxy, getTtl, setTtl, getName, setName, getPrerelease, setPrerelease } from './src/watch.mjs';
 import { fetchFeed, mergeFeeds } from './src/feeds.mjs';
 import { parseImport } from './src/parse.mjs';
 import { normalizePrefix, benchMirror } from './src/proxy.mjs';
@@ -81,7 +81,7 @@ async function buildOne(repo, env, plain, force, maxVersions = MAX_VERSIONS, pro
   try {
     // 图标：buildApp 内部去仓库源码找 AppIcon，找不到就用 owner 头像
     const app = await buildApp(repo, {
-      token: env.GH_TOKEN,
+      token: await getToken(env),
       plain,
       prerelease: !!pre,
       maxVersions: Math.max(1, maxVersions),
@@ -261,10 +261,11 @@ export default {
       let targetSize = 0;
       try {
         const w = await getWatch(env);
+        const tok = await getToken(env);
         for (const repo of [...w].reverse().slice(0, 5)) {
           const rels = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=1`, {
             headers: { 'user-agent': 'gh-source/1.0', accept: 'application/vnd.github+json',
-              ...(env.GH_TOKEN ? { authorization: `bearer ${env.GH_TOKEN}` } : {}) },
+              ...(tok ? { authorization: `bearer ${tok}` } : {}) },
           }).then((r) => (r.ok ? r.json() : [])).catch(() => []);
           const rel = (rels || []).find((x) => x.assets?.some((a) => a.name.endsWith('.ipa')));
           if (rel) {
@@ -337,6 +338,17 @@ export default {
         // 是否包含预发布
         if (typeof body.prerelease === 'boolean') {
           prerelease = await setPrerelease(env, body.prerelease);
+        }
+        // GitHub token：传了就覆盖（空字符串 = 清除，回退到环境变量/匿名）
+        // 前端永远不会拿回 token 本身，只拿得到状态
+        if (typeof body.token === 'string') {
+          await setToken(env, body.token);
+          // 换 token 后单仓库缓存里的失败结果可能不该继续生效，
+          // 但成功结果是真数据，没必要清。这里只清主源，让它尽快重算。
+          try {
+            await env.CACHE.delete(`src:main:${prerelease ? '1' : ''}`);
+            await env.CACHE.delete(`src:main:${prerelease ? '1' : ''}:plain`);
+          } catch {}
         }
         // 批量导入：body.text 是一段混合文本，自动拆成仓库 + 外部源
         if (typeof body.text === 'string' && body.text.trim()) {
@@ -460,6 +472,7 @@ export default {
       }
       return new Response(JSON.stringify({
         op, watch, exclude, feeds, proxy, ttl, name: sourceName, prerelease,
+        token: await getTokenStatus(env),
         defaults: DEFAULTS,
         imported: imported || undefined,
       }, null, 2), { headers: cors });

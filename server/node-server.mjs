@@ -45,6 +45,7 @@ const ADMIN_KEY = resolveAdminKey();
 const CACHE = createFileKV(CACHE_DIR);
 
 // 只保留「启动时必须知道」的两项，其余配置全在管理页里改（存在 /data 下）
+// GH_TOKEN 作为初始值：管理页没设时用它，设了就优先用管理页的
 const env = {
   ADMIN_KEY,
   GH_TOKEN: process.env.GH_TOKEN || '',
@@ -149,7 +150,9 @@ server.listen(PORT, '0.0.0.0', () => {
   if (!process.env.ADMIN_KEY) {
     console.log(`  提示     未设置 ADMIN_KEY，已自动生成并保存，重启后不变`);
   }
-  console.log(`  提示     GH_TOKEN 未设置时受 GitHub 每小时 60 次限额，建议配置`);
+  if (!process.env.GH_TOKEN) {
+    console.log(`  提示     未设 GH_TOKEN，受 GitHub 每小时 60 次限额 —— 可稍后在管理页填写`);
+  }
 });
 
 // ---------- 优雅退出：等后台缓存写完 ----------

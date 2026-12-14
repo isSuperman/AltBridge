@@ -31,6 +31,9 @@ const TTL_KEY = 'config:ttl';
 const NAME_KEY = 'config:name';
 // 是否包含预发布版本（'1' = 包含）
 const PRERELEASE_KEY = 'config:prerelease';
+// GitHub token（明文存在 DATA_DIR 下的 KV 文件里）
+// 注意：这个值永远不返回给前端，管理页只看得到「已设置 / 未设置」
+const TOKEN_KEY = 'config:token';
 
 async function getWatch(env) {
   if (env.CACHE) {
@@ -151,8 +154,46 @@ async function setPrerelease(env, on) {
   return !!on;
 }
 
+// GitHub token：KV config:token → 环境变量 GH_TOKEN → 空
+async function getToken(env) {
+  if (env.CACHE) {
+    try {
+      const v = await env.CACHE.get(TOKEN_KEY);
+      if (v !== null && v !== '') return String(v).trim();
+    } catch {}
+  }
+  return String(env.GH_TOKEN || '').trim();
+}
+
+// 传空字符串 = 清除（回退到环境变量 / 匿名）
+async function setToken(env, token) {
+  if (!env.CACHE) throw new Error('没有绑定 KV，无法运行时修改');
+  const v = String(token || '').trim();
+  if (!v) await env.CACHE.delete(TOKEN_KEY);
+  else await env.CACHE.put(TOKEN_KEY, v);
+  return v;
+}
+
+// 只告诉前端「有没有设置」，绝不返回 token 本身
+async function getTokenStatus(env) {
+  const t = await getToken(env);
+  if (!t) return { set: false, source: 'none', hint: '' };
+  // 判断来源：KV 里有就是管理页设的，否则来自环境变量
+  let fromKv = false;
+  if (env.CACHE) {
+    try { fromKv = (await env.CACHE.get(TOKEN_KEY)) !== null; } catch {}
+  }
+  return {
+    set: true,
+    source: fromKv ? 'admin' : 'env',
+    // 只露出前 4 位和后 4 位，方便辨认是哪把钥匙
+    hint: t.length > 12 ? t.slice(0, 4) + '…' + t.slice(-4) : '••••',
+  };
+}
+
 export {
   DEFAULTS,
   getWatch, getExclude, setWatch, setExclude, getFeeds, setFeeds, getProxy, setProxy,
   getTtl, setTtl, getName, setName, getPrerelease, setPrerelease,
+  getToken, setToken, getTokenStatus,
 };
