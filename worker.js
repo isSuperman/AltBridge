@@ -253,12 +253,24 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { headers: cors });
 
     const path = url.pathname.replace(/^\/+/, '');
+    // 管理页版本号（前端用它判断自己是不是旧页面）
+    if (path === 'admin/version') {
+      return new Response(JSON.stringify({ version: ADMIN_VERSION }), {
+        headers: { ...cors, 'content-type': 'application/json', 'cache-control': 'no-store' },
+      });
+    }
+
     // 管理页：/admin
     if (path === 'admin') {
-      return new Response(ADMIN_HTML, {
+      // Safari 对 HTML 的缓存很顽固（no-store 也不一定认）。
+      // 这里再给几个头兜底，并要求每次都要向源站验证。
+      return new Response(ADMIN_HTML.replace('__ADMIN_VERSION__', ADMIN_VERSION), {
         headers: {
           'content-type': 'text/html; charset=utf-8',
-          'cache-control': 'no-store',
+          'cache-control': 'no-store, no-cache, must-revalidate, max-age=0',
+          'pragma': 'no-cache',
+          'expires': '0',
+          'x-admin-version': ADMIN_VERSION,
           'x-frame-options': 'DENY',
           'referrer-policy': 'no-referrer',
         },

@@ -1,4 +1,4 @@
-<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html data-admin-version="__ADMIN_VERSION__"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="cache-control" content="no-store">
 <meta http-equiv="pragma" content="no-cache">
 <title>源管理</title>
@@ -245,6 +245,29 @@ nav.tabs a:hover{border-color:var(--accent);color:var(--accent)}
 </div>
 
 <script>
+// ---- 版本探测（放在最前面）----
+// Safari 会把管理页 HTML 缓存住（服务端给了 no-store 也可能不认），
+// 这里用「带随机参数的请求」去问服务端当前版本，发现和页面不一致就直接 reload。
+// 清掉缓存的 URL 参数也能绕开缓存，所以?v=xxx 这种形式很关键。
+(function () {
+  const PAGE_VER = document.documentElement.dataset.adminVersion || '';
+  async function check() {
+    try {
+      const r = await fetch('/admin/version?t=' + Date.now(), { cache: 'no-store' });
+      if (!r.ok) return;
+      const j = await r.json();
+      if (j.version && PAGE_VER && j.version !== PAGE_VER) {
+        // 地址加一个时间戳，强制 Safari 重新取 HTML
+        location.href = location.pathname + '?t=' + Date.now();
+      }
+    } catch {}
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+  // Safari 的 bfcache：从后退/前进回来时页面是内存里的旧快照，也要查一次
+  window.addEventListener('pageshow', (e) => { check(); });
+  setTimeout(check, 1500);
+  setInterval(check, 30000);
+})();
 const $ = (id) => document.getElementById(id);
 const storeKey = 'gh-source-admin-key';
 let state = { watch: [], exclude: [], feeds: [], proxy: '', ttl: 600, name: '', prerelease: false, token: {}, defaults: {} };
