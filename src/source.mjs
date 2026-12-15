@@ -166,7 +166,16 @@ export async function buildApp(repo, opts = {}) {
       console.warn(`[buildApp] ${repo} 读 Info.plist 失败:`, lastReadError);
       meta = null;
     }
-    if (!meta || !meta.bundleIdentifier) { readFailed++; continue; }
+    if (!meta || !meta.bundleIdentifier) {
+      readFailed++;
+      // 最新那个 release 读失败时**不要**悄悄退到旧版本（否则客户端拿到的是过期版，
+      // 还以为是新的）。直接报错，让这次构建失败；下次重试还会再试最新的。
+      if (!versions.length) {
+        console.warn(`[buildApp] ${repo} 最新 Release(${rel.tag_name}) 的 IPA 读不了，放弃回退旧版`);
+        break;
+      }
+      continue;
+    }
 
     versions.push({
       bundleIdentifier: meta.bundleIdentifier,
