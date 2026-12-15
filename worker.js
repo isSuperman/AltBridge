@@ -146,6 +146,15 @@ async function buildOne(repo, env, plain, force, maxVersions = MAX_VERSIONS, pro
           } catch { return null; }
         }
       : null;
+    // 以前合成过这个仓库的图标吗？（KV 里 icon:<repo>，过期了也认 —— 先接着用，
+    // 等这次合成成功了再覆盖。避免一次网络抖动把合成图标退回头像）
+    let cachedComposedIcon = '';
+    if (env.CACHE) {
+      try {
+        const old = await env.CACHE.get(`icon:${repo}`, null, { allowExpired: true });
+        if (old) cachedComposedIcon = `/icon/${repo}.png`;
+      } catch {}
+    }
     const app = await buildApp(repo, {
       token: await getToken(env),
       plain,
@@ -153,6 +162,7 @@ async function buildOne(repo, env, plain, force, maxVersions = MAX_VERSIONS, pro
       maxVersions: Math.max(1, maxVersions),
       proxy,
       saveComposedIcon,
+      cachedComposedIcon,
     });
     if (!app) {
       return { error: '这个仓库没有可用的安装包', cost: REPO_FIXED_COST + COST_PER_VERSION };
@@ -373,7 +383,9 @@ export default {
     if (iconMatch && request.method === 'GET') {
       const key = `icon:${decodeURIComponent(iconMatch[1])}/${decodeURIComponent(iconMatch[2])}`;
       try {
-        const b64 = await env.CACHE.get(key);
+        // 过期了也照样给（allowExpired）：合成的图标不会变，过期只是「该重新合成了」，
+        // 不是「没图了」。下次构建成功会覆盖新的。
+        const b64 = await env.CACHE.get(key, null, { allowExpired: true });
         if (b64) {
           const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
           return new Response(bin, {

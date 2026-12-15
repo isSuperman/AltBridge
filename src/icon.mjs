@@ -6,7 +6,7 @@
 // 实测 70~170ms CPU，而免费版 Worker 单次只有 10ms，在线做必然报 1102。
 // 仓库源码里那份是标准 PNG，可以直接给客户端引用，不用下载、不用转存。
 
-import { proxify } from './proxy.mjs';
+import { proxify, fetchGithub } from './proxy.mjs';
 import { composeIconPng, renderSvg } from './iconcomposer.mjs';
 
 const UA = { 'user-agent': 'gh-source/1.0' };
@@ -130,7 +130,7 @@ export function avatarFallback(repo) {
  * 如果仓库只有 .icon（iOS 18 新格式，SVG 图层）没有现成 PNG，
  * 会调用 composeIconPng 合成一张。合成的 PNG 由调用方用 saveComposedIcon 存盘。
  */
-export async function resolveIcon({ repo, token, branch, appName, proxy = '', saveComposed }) {
+export async function resolveIcon({ repo, token, branch, appName, proxy = '', saveComposed, cachedComposedUrl = '' }) {
   try {
     const b = branch || 'main';
     const tree = await fetchTree(repo, b, token);
@@ -141,14 +141,18 @@ export async function resolveIcon({ repo, token, branch, appName, proxy = '', sa
 
     // 没有现成 PNG：看能不能从 .icon 合成（iOS 18 新格式）
     if (tree && saveComposed) {
-      const composed = await composeFromTree({ repo, branch: b, tree, token, fetchText: null });
+      const composed = await composeFromTree({ repo, branch: b, tree, token, fetchText: null, proxy });
       if (composed) {
         const saved = await saveComposed(repo, composed);
         if (saved) return { url: saved, source: 'composed' };
       }
+      // 这次合成失败（网络抖动/rsvg 出错…）：如果 KV 里还留着以前合成的图标，接着用它，
+      // 别让好端端的合成图标因为一次瞬时失败退回 owner 头像。
+      if (cachedComposedUrl) return { url: cachedComposedUrl, source: 'composed-cached' };
     }
   } catch (e) {
     // 仓库太大被截断、限流、或没有 tree：都走头像
+    if (cachedComposedUrl) return { url: cachedComposedUrl, source: 'composed-cached', err: String(e && e.message || e) };
     return { url: avatarFallback(repo), source: 'avatar', err: String(e && e.message || e) };
   }
   return { url: avatarFallback(repo), source: 'avatar', err: 'no-candidate' };
@@ -158,13 +162,35 @@ export async function resolveIcon({ repo, token, branch, appName, proxy = '', sa
 /**
  * 从 git tree 合成 .icon 的 PNG。
  * fetchText 可注入（测试用）；默认去 raw.githubusercontent 取。
+ *
+ * 取 SVG 图层要稳：走 GitHub 镜像（配了的话，失败自动回退直连）、带 12s 超时、
+ * 失败重试 2 次。之前这里是一次裸 fetch —— NAS 上偶尔一次 fetch failed，
+ * 合成整体失败就会把头号回落成 owner 头像，而且头像会被写进 repo 缓存（1 小时）。
  */
-export async function composeFromTree({ repo, branch, tree, token, fetchText }) {
+export async function composeFromTree({ repo, branch, tree, token, fetchText, proxy = '' }) {
   const getText = fetchText || (async (p) => {
     const url = `https://raw.githubusercontent.com/${repo}/${encodeURIComponent(branch)}/${String(p).split('/').map(encodeURIComponent).join('/')}`;
-    const r = await fetch(url, { headers: { ...UA, ...(token ? { authorization: `bearer ${token}` } : {}) } });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    return r.text();
+    const headers = { ...UA, ...(token ? { authorization: `bearer ${token}` } : {}) };
+    let lastErr;
+    for (let attempt = 0; attempt <= 2; attempt++) {
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 12000);
+        let r;
+        try {
+          r = await fetchGithub(url, { headers, signal: ctrl.signal, timeout: 8000 }, proxy);
+        } finally {
+          clearTimeout(timer);
+        }
+        if (r.ok) return r.text();
+        lastErr = new Error('HTTP ' + r.status + ' ' + p);
+        if (!(r.status >= 500 || r.status === 429)) throw lastErr;   // 404 等永久错误不重试
+      } catch (e) {
+        lastErr = e;
+      }
+      await new Promise((res) => setTimeout(res, 300 * Math.pow(3, attempt)));
+    }
+    throw lastErr || new Error('读取图层失败 ' + p);
   });
   return await composeIconPng({ tree, branch, repoPath: repo, fetchText: getText });
 }
