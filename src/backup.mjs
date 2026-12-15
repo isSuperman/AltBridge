@@ -30,6 +30,12 @@ try {
 }
 
 const BACKUP_DIR_NAME = 'ipa-backups';
+
+// 正在备份中的 App（bundleIdentifier → Promise 的结果）。
+// 为什么需要：一次配置保存可能同时触发两次备份（/config 的「开启时补备份」
+// 和重建完成后的 scheduleBackups），两个下载会抢同一个临时文件 →
+// 第二个 rename 报 ENOENT。同 key 只允许一个在跑。
+const inFlight = new Map();
 // 每个 App 保留的版本数（含最新）
 export const KEEP_VERSIONS = 3;
 // 下载超时（毫秒）：IPA 动辄几十 MB，给宽一点；超时就放弃这次（下次更新再试）
@@ -107,6 +113,15 @@ export function backupState(env, app) {
  * 注意：调用前请先确认 backupState().need 且 isAvailable(env)。
  */
 export async function backupIpa(env, app, opts = {}) {
+  const key = String(app && app.bundleIdentifier || '');
+  if (!key) return { saved: false, reason: 'no-bundle' };
+  if (inFlight.has(key)) return inFlight.get(key);
+  const p = backupIpaOnce(env, app, opts).finally(() => inFlight.delete(key));
+  inFlight.set(key, p);
+  return p;
+}
+
+async function backupIpaOnce(env, app, opts = {}) {
   const { fetchImpl = fetch, proxy = '', log = (...a) => console.log(...a) } = opts;
   if (!isAvailable(env)) return { saved: false, reason: 'no-fs' };
 
@@ -177,7 +192,12 @@ export async function backupIpa(env, app, opts = {}) {
     }
     // 空文件 / 明显太小：当作失败，不落盘
     if (bytes < 1024) throw new Error('下载内容过小（' + bytes + ' 字节）');
-    fs.renameSync(tmp, final);
+    // 别的进程/任务可能刚好写完了同一个文件：那就别 rename 覆盖了
+    if (fs.existsSync(final)) {
+      try { fs.unlinkSync(tmp); } catch {}
+    } else {
+      fs.renameSync(tmp, final);
+    }
 
     // 更新 meta 并清理旧版本（只留最新 KEEP_VERSIONS 个）
     const meta = readMeta(dir);
