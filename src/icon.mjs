@@ -31,21 +31,28 @@ export function pickTreeIcon(tree, appName) {
 
   const isImg = (t) => t && t.type === 'blob' && t.size > 0 && /\.(png|jpe?g)$/i.test(t.path) && !BAD_DIR.test(t.path);
 
-  // ① 首选：任意 *.appiconset/*.png
-  //    （不只是 AppIcon.appiconset —— 有的项目叫 AppIconGrey.appiconset 等）
-  let cands = tree.filter((t) => isImg(t) && /appiconset\/[^/]+\.(png|jpe?g)$/i.test(t.path));
+  // iOS 18 的新图标格式 AppIcon.icon（里面是 SVG+JSON 图层，客户端用不了）：
+  // 仓库若同时给了成品 PNG（docs/icon.png、PreviewIcon.png…），那个才是「真图标」。
+  const hasIconComposer = tree.some((t) => /AppIcon\.icon\//i.test(t.path || ''));
+  const isPreviewPng = (t) => {
+    const base = t.path.split('/').pop().toLowerCase();
+    const depth = t.path.split('/').length;
+    if (depth > 3) return false;                 // docs/icon.png = 2；太深的不要
+    if (/\/Assets\//.test(t.path)) return false; // AppIcon.icon/Assets 里的是图层，不是成品
+    return /^(preview|app)?[-_]?icon.*\.(png|jpe?g)$/i.test(base) || base === 'previewicon.png';
+  };
 
-  // ② 退一步：仓库里的「预览图标」文件
-  //    iOS 18 的 AppIcon.icon（新格式，里面是 SVG+JSON，客户端直接用不了）
-  //    项目常同时放一张 PreviewIcon.png / icon-1024.png 之类的预览图
+  // ① 有 AppIcon.icon（新格式）→ 优先找仓库里合成好的彩色成品 PNG
+  let cands = hasIconComposer ? tree.filter((t) => isImg(t) && isPreviewPng(t)) : [];
+
+  // ② 否则用 *.appiconset/*.png
   if (!cands.length) {
-    cands = tree.filter((t) => {
-      if (!isImg(t)) return false;
-      const base = t.path.split('/').pop().toLowerCase();
-      // 只在仓库根目录或一级目录里找，避免挑到素材目录里的小图
-      if (t.path.split('/').length > 2) return false;
-      return /^(preview|app)?[-_]?icon.*\.(png|jpe?g)$/i.test(base) || base === 'previewicon.png';
-    });
+    cands = tree.filter((t) => isImg(t) && /appiconset\/[^/]+\.(png|jpe?g)$/i.test(t.path));
+  }
+
+  // ③ 再退一步：预览图标 PNG
+  if (!cands.length) {
+    cands = tree.filter((t) => isImg(t) && isPreviewPng(t));
   }
   if (!cands.length) return null;
 
@@ -55,8 +62,10 @@ export function pickTreeIcon(tree, appName) {
     if (name && new RegExp(`(^|/)${escapeRe(name)}(/|$|\\.)`, 'i').test(t.path)) score += 500;
     score -= (t.path.split('/').length - 1) * 10; // 目录越浅越可能是主 target
     const base = t.path.split('/').pop().toLowerCase();
-    // 深色/浅色变体：优先用主图标（不带 Dark/Light 的）
-    if (/dark|night|light/.test(base)) score -= 200;
+    // 深色/tinted 变体：优先用主图标（不带这些后缀的）
+    if (/dark|night|tinted/.test(base)) score -= 200;
+    // 灰色版（AppIconGrey）多半是备选/占位，彩色版才是正式图标
+    if (/grey|gray/.test(base) || /grey|gray/i.test(t.path)) score -= 400;
     // 「xxx 1.png」这种复制文件（macOS 自动加的空格数字）多半是备份
     if (/\s\d+\.(png|jpe?g)$/i.test(base)) score -= 300;
     const kb = t.size / 1024;
