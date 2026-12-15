@@ -75,6 +75,18 @@ function rebuildOnce(key, fn) {
   return p;
 }
 
+// 合成的图标在本地是相对地址（/icon/...）；客户端要的是绝对 URL。
+// 这里在输出时按请求的 origin 补全（缓存里存的仍是相对路径）。
+function absolutizeIcons(src, origin) {
+  if (!src || !Array.isArray(src.apps) || !origin) return src;
+  for (const a of src.apps) {
+    if (typeof a.iconURL === 'string' && a.iconURL.startsWith('/')) {
+      a.iconURL = origin + a.iconURL;
+    }
+  }
+  return src;
+}
+
 // 主源缓存状态（给管理页显示用）：
 //   state: 'fresh' | 'expired' | 'missing'
 //   ageSeconds: 距上次构建过了多久
@@ -115,12 +127,30 @@ async function buildOne(repo, env, plain, force, maxVersions = MAX_VERSIONS, pro
   }
   try {
     // 图标：buildApp 内部去仓库源码找 AppIcon，找不到就用 owner 头像
+    // 合成图标（.icon → PNG）后存进 KV，返回它的 URL。
+    // 只对「没有现成 PNG」的仓库才会被调用到（resolveIcon 内部判断）。
+    const saveComposedIcon = env.CACHE
+      ? async (repoPath, pngBuf) => {
+          try {
+            // 不用 Buffer：Cloudflare Worker 里没有。分块 btoa 避免栈溢出
+            const u8 = new Uint8Array(pngBuf);
+            let bin = '';
+            for (let i = 0; i < u8.length; i += 0x8000) {
+              bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+            }
+            const b64 = btoa(bin);
+            await env.CACHE.put(`icon:${repoPath}`, b64, { expirationTtl: PER_REPO_TTL });
+            return `/icon/${repoPath}.png`;
+          } catch { return null; }
+        }
+      : null;
     const app = await buildApp(repo, {
       token: await getToken(env),
       plain,
       prerelease: !!pre,
       maxVersions: Math.max(1, maxVersions),
       proxy,
+      saveComposedIcon,
     });
     if (!app) {
       return { error: '这个仓库没有可用的安装包', cost: REPO_FIXED_COST + COST_PER_VERSION };
@@ -288,6 +318,24 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { headers: cors });
 
     const path = url.pathname.replace(/^\/+/, '');
+
+    // 合成的图标：/icon/<owner>/<repo>.png
+    // （仓库只有 iOS18 .icon 没有成品 PNG 时，在服务端合成后存这里）
+    const iconMatch = path.match(/^icon\/([^/]+)\/([^/]+)\.png$/i);
+    if (iconMatch && request.method === 'GET') {
+      const key = `icon:${decodeURIComponent(iconMatch[1])}/${decodeURIComponent(iconMatch[2])}`;
+      try {
+        const b64 = await env.CACHE.get(key);
+        if (b64) {
+          const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+          return new Response(bin, {
+            headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' },
+          });
+        }
+      } catch {}
+      return new Response('Not Found', { status: 404 });
+    }
+
     // 管理页版本号（前端用它判断自己是不是旧页面）
     if (path === 'admin/version') {
       return new Response(JSON.stringify({ version: ADMIN_VERSION }), {
@@ -656,7 +704,7 @@ export default {
             } catch {}
           })());
         }
-        return new Response(JSON.stringify(stale, null, 2), {
+        return new Response(JSON.stringify(absolutizeIcons(stale, url.origin), null, 2), {
           headers: { ...cors, 'x-source-cache': expired ? 'STALE' : 'HIT' },
         });
       }
@@ -681,7 +729,7 @@ export default {
         delete c._cfgRepos;
         delete c._cfgFeeds;
         delete c._cfgName;
-        return c;
+        return absolutizeIcons(c, url.origin);
       })(), null, 2);
       // 不完整的结果不写缓存：下次请求会把漏掉的仓库补上
       if (env.CACHE && !incomplete) ctx.waitUntil(env.CACHE.put(key, body, { expirationTtl: ttl }));

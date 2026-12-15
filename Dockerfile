@@ -38,7 +38,8 @@ ENV TZ=Asia/Shanghai \
 
 # /data 预先建好并授权；su-exec 用于启动时降权到 node
 RUN mkdir -p /data && chown -R node:node /data \
- && apk add --no-cache su-exec
+ && apk add --no-cache su-exec librsvg
+# librsvg 提供 rsvg-convert：把 iOS18 的 .icon（SVG 图层）合成成 PNG 图标
 
 COPY --from=build --chown=node:node /app/altbridge.mjs /app/altbridge.mjs
 # 入口脚本：不依赖 PATH（群晖 GUI 创建容器时可能把 PATH 覆盖掉）

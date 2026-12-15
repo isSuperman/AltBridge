@@ -7,6 +7,7 @@
 // 仓库源码里那份是标准 PNG，可以直接给客户端引用，不用下载、不用转存。
 
 import { proxify } from './proxy.mjs';
+import { composeIconPng, renderSvg } from './iconcomposer.mjs';
 
 const UA = { 'user-agent': 'gh-source/1.0' };
 
@@ -123,10 +124,13 @@ export function avatarFallback(repo) {
 }
 
 /**
- * 总入口：仓库图标 → 头像。
- * 返回 { url, source }，source ∈ 'repo' | 'avatar'。
+ * 总入口：仓库图标 → （iOS18 .icon 合成）→ 头像。
+ * 返回 { url, source }，source ∈ 'repo' | 'composed' | 'avatar'。
+ *
+ * 如果仓库只有 .icon（iOS 18 新格式，SVG 图层）没有现成 PNG，
+ * 会调用 composeIconPng 合成一张。合成的 PNG 由调用方用 saveComposedIcon 存盘。
  */
-export async function resolveIcon({ repo, token, branch, appName, proxy = '' }) {
+export async function resolveIcon({ repo, token, branch, appName, proxy = '', saveComposed }) {
   try {
     const b = branch || 'main';
     const tree = await fetchTree(repo, b, token);
@@ -134,9 +138,33 @@ export async function resolveIcon({ repo, token, branch, appName, proxy = '' }) 
     const url = hit ? rawIconURL(repo, b, hit.path) : null;
     // 图标地址可以套镜像，让客户端也能加速加载
     if (url) return { url: proxify(url, proxy), source: 'repo' };
+
+    // 没有现成 PNG：看能不能从 .icon 合成（iOS 18 新格式）
+    if (tree && saveComposed) {
+      const composed = await composeFromTree({ repo, branch: b, tree, token, fetchText: null });
+      if (composed) {
+        const saved = await saveComposed(repo, composed);
+        if (saved) return { url: saved, source: 'composed' };
+      }
+    }
   } catch (e) {
     // 仓库太大被截断、限流、或没有 tree：都走头像
     return { url: avatarFallback(repo), source: 'avatar', err: String(e && e.message || e) };
   }
   return { url: avatarFallback(repo), source: 'avatar', err: 'no-candidate' };
+}
+
+
+/**
+ * 从 git tree 合成 .icon 的 PNG。
+ * fetchText 可注入（测试用）；默认去 raw.githubusercontent 取。
+ */
+export async function composeFromTree({ repo, branch, tree, token, fetchText }) {
+  const getText = fetchText || (async (p) => {
+    const url = `https://raw.githubusercontent.com/${repo}/${encodeURIComponent(branch)}/${String(p).split('/').map(encodeURIComponent).join('/')}`;
+    const r = await fetch(url, { headers: { ...UA, ...(token ? { authorization: `bearer ${token}` } : {}) } });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.text();
+  });
+  return await composeIconPng({ tree, branch, repoPath: repo, fetchText: getText });
 }

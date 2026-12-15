@@ -17,6 +17,7 @@ esbuild worker.js \
   --target=es2022 \
   --main-fields=module,main \
   --alias:node:fs=./stubs/empty-fs.mjs \
+  --alias:node:child_process=./stubs/empty-child_process.mjs \
   --define:process.env.NODE_ENV='"production"' \
   --outfile=worker.bundle.js \
   --log-level=warning
