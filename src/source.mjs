@@ -11,6 +11,7 @@
 import { readInfoPlist, readCentralDirectory } from './ipa.mjs';
 import { parsePlist } from './bplist.mjs';
 import { normalizeMarkdown, toPlainText, toSubtitle } from './desc.mjs';
+import { pickAppName } from './appname.mjs';
 import { resolveIcon, avatarFallback } from './icon.mjs';
 
 const UA = { 'user-agent': 'gh-source/1.0' };
@@ -169,6 +170,8 @@ export async function buildApp(repo, opts = {}) {
 
     versions.push({
       bundleIdentifier: meta.bundleIdentifier,
+      // 这个版本 IPA 里的显示名（上面 name 会用它）
+      name: String(meta.CFBundleDisplayName || meta.CFBundleName || '').trim(),
       version: meta.CFBundleShortVersionString || rel.tag_name || '1.0',
       buildVersion: meta.CFBundleVersion || '1',
       date: rel.published_at || rel.created_at || new Date().toISOString(),
@@ -189,10 +192,15 @@ export async function buildApp(repo, opts = {}) {
   }
 
   const first = versions[0];
-  // bundleIdentifier 属于 app 层级，versions 里不需要
+  // bundleIdentifier / name 都只在干活时用，不该出现在 versions 里
   const bundleIdentifier = first.bundleIdentifier;
-  versions.forEach((v) => delete v.bundleIdentifier);
-  const name = info.name || repo.split('/')[1];
+  // 显示名**以 Release 里 IPA 的名称为准**（CFBundleDisplayName → CFBundleName），
+  // 仓库名只是兜底 —— 两者常常不一样（helix 仓库里是 Helix，
+  // LiveContainer-Ultimate 仓库里是 LiveContainer）。
+  // IPA 名字若带构建后缀（Onsite / Test / Debug…），由 pickAppName 剥掉。
+  const ipaName = String(first.name || '').trim();
+  versions.forEach((v) => { delete v.bundleIdentifier; delete v.name; });
+  const name = pickAppName(ipaName, info.name, repo);
 
   // 图标：仓库源码里的 AppIcon（找不到就用 owner 头像）
   // 调用方传了 icon 就直接用，省掉一次探测
