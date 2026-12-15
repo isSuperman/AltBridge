@@ -97,6 +97,19 @@ function stampFeedSource(app, feedUrl) {
     out.versionDescription = add(cleanMarkdown(out.versionDescription));
   }
   if (!out.sourceURL) out.sourceURL = feedUrl;
+
+  // 顶层字段对齐自有仓库的 App：客户端列表页读的是顶层 version/versionDate/size/downloadURL，
+  // 外部源的 App 通常只有 versions[]，这里从 versions[0] 补齐（已有的不覆盖）。
+  const v0 = Array.isArray(out.versions) && out.versions.length ? out.versions[0] : null;
+  if (v0) {
+    if (!out.version && v0.version) out.version = v0.version;
+    if (!out.versionDate && v0.date) out.versionDate = v0.date;
+    if (out.size == null && v0.size != null) out.size = v0.size;
+    if (!out.downloadURL && v0.downloadURL) out.downloadURL = v0.downloadURL;
+    if (!out.versionDescription && typeof v0.localizedDescription === 'string') {
+      out.versionDescription = v0.localizedDescription;
+    }
+  }
   return out;
 }
 
