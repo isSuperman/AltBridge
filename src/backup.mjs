@@ -21,10 +21,12 @@
 // 用 createRequire 动态拿：Node 版正常，Worker 版 require 抛错 → 下面全部降级为「不可用」。
 let fs = null;
 let path = null;
+let crypto = null;
 try {
   const req = (await import('node:module')).createRequire(import.meta.url);
   fs = req('node:fs');
   path = req('node:path');
+  crypto = req('node:crypto');
 } catch {
   // Cloudflare Worker：没有文件系统，备份功能整体不可用
 }
@@ -177,12 +179,17 @@ async function backupIpaOnce(env, app, opts = {}) {
     if (!r.body) throw new Error('empty body');
     const out = fs.createWriteStream(tmp);
     let bytes = 0;
+    // 边下载边算 sha256：和 GitHub Release asset 的 digest 对比，
+    // 对不上说明下载残缺/被篡改 → 不落盘（明天下次再试）。
+    const hash = crypto.createHash('sha256');
+    const expected = String((latest && latest.sha256) || '').trim().toLowerCase();
     const reader = r.body.getReader();
     try {
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
         bytes += value.byteLength;
+        hash.update(value);
         if (!out.write(Buffer.from(value))) await new Promise((res) => out.once('drain', res));
       }
       await new Promise((res, rej) => { out.end(() => res()); out.on('error', rej); });
@@ -192,6 +199,10 @@ async function backupIpaOnce(env, app, opts = {}) {
     }
     // 空文件 / 明显太小：当作失败，不落盘
     if (bytes < 1024) throw new Error('下载内容过小（' + bytes + ' 字节）');
+    const sha256 = hash.digest('hex');
+    if (expected && sha256 !== expected) {
+      throw new Error(`sha256 校验失败（期望 ${expected.slice(0, 12)}… 实际 ${sha256.slice(0, 12)}…）`);
+    }
     // 别的进程/任务可能刚好写完了同一个文件：那就别 rename 覆盖了
     if (fs.existsSync(final)) {
       try { fs.unlinkSync(tmp); } catch {}
@@ -208,6 +219,7 @@ async function backupIpaOnce(env, app, opts = {}) {
       version: st.version,
       buildVersion: st.buildVersion,
       size: bytes,
+      ...(sha256 ? { sha256 } : {}),
       savedAt: new Date().toISOString(),
     };
     meta.files = (meta.files || []).filter((f) => f && f.file !== st.file);
@@ -285,7 +297,7 @@ export function listBackups(env) {
     for (const f of meta.files || []) {
       if (files.includes(f.file) && !seen.has(f.file)) {
         seen.add(f.file);
-        ordered.push({ file: f.file, version: f.version || '', buildVersion: f.buildVersion || '', size: f.size || 0, savedAt: f.savedAt || '' });
+        ordered.push({ file: f.file, version: f.version || '', buildVersion: f.buildVersion || '', size: f.size || 0, savedAt: f.savedAt || '', ...(f.sha256 ? { sha256: f.sha256 } : {}) });
       }
     }
     for (const f of files) {

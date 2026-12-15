@@ -258,6 +258,12 @@ GET  /backups                                  已备份的 IPA 列表（需 X-A
 - 打开开关时如果主源缓存里已有 App，会立刻补备份一遍（不需要等下一次更新）。
 - 接口：`GET /backups`（需 `X-Admin-Key`）返回 `{enabled, root, items:[{bundleIdentifier,name,versions,size,updatedAt}]}`。
 
+## sha256
+
+`versions[]` 里带 `sha256`（GitHub Release asset 的 `digest` 去掉 `sha256:` 前缀，不用下载就能拿到）。
+客户端可用它校验；备份 IPA 时也用它：下载过程中流式计算 sha256，和 `versions[0].sha256` 对不上
+就不落盘（`sha256 校验失败…` 会写进日志）。`_meta.json` 里每个备份文件也记了 `sha256`。
+
 ## 描述里的「来源」
 
 每个 App 的描述末尾都会加一行来源，方便在客户端里看出它来自哪里：

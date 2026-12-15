@@ -64,7 +64,7 @@ const REPO_FIXED_COST = 3;  // repo + releases + tree
 const COST_PER_VERSION = 2; // 每个版本读 IPA 要 2 个请求
 const MAX_VERSIONS = 1;     // 每个仓库只取最新版
 // 缓存结构版本：改了 app 的字段结构（比如 subtitle 规则）就 +1，旧的单仓库缓存自动失效
-const CACHE_SCHEMA = 8;   // 8: 描述里加「来源」+ 更新日志 cleanMarkdown 清洗
+const CACHE_SCHEMA = 9;   // 9: versions[] 加 sha256（来自 Release asset 的 digest）
 // 正在重建中的主源（key → Promise）。
 // 改配置时后台会重建，同时前台请求进来也会重建 —— 不去重就会重复拉 GitHub。
 // 这里让所有触发方共用同一次构建。

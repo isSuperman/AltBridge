@@ -195,6 +195,10 @@ export async function buildApp(repo, opts = {}) {
       continue;
     }
 
+    // sha256：GitHub 的 Release asset 现在直接带 digest（"sha256:..."），
+    // 不用下载就能拿到。客户端可用它校验完整性，备份时也能拿来核对。
+    const sha256 = String(ipa.digest || '').replace(/^sha256:/i, '').trim().toLowerCase();
+
     versions.push({
       bundleIdentifier: meta.bundleIdentifier,
       // 这个版本 IPA 里的显示名（上面 name 会用它）
@@ -206,6 +210,7 @@ export async function buildApp(repo, opts = {}) {
       date: rel.published_at || rel.created_at || new Date().toISOString(),
       downloadURL: ipa.browser_download_url,
       size: ipa.size,
+      ...(sha256 ? { sha256 } : {}),
       minOSVersion: meta.MinimumOSVersion || '15.0',
       localizedDescription: appendSource(
         versionDescription(rel.body, meta.CFBundleDisplayName || info.name || repo, plain),
