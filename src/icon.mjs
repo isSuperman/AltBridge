@@ -29,14 +29,24 @@ function escapeRe(s) {
 export function pickTreeIcon(tree, appName) {
   if (!Array.isArray(tree)) return null;
 
-  const cands = tree.filter(
-    (t) =>
-      t &&
-      t.type === 'blob' &&
-      t.size > 0 &&
-      /AppIcon\.appiconset\/[^/]+\.(png|jpe?g)$/i.test(t.path) &&
-      !BAD_DIR.test(t.path)
-  );
+  const isImg = (t) => t && t.type === 'blob' && t.size > 0 && /\.(png|jpe?g)$/i.test(t.path) && !BAD_DIR.test(t.path);
+
+  // ① 首选：任意 *.appiconset/*.png
+  //    （不只是 AppIcon.appiconset —— 有的项目叫 AppIconGrey.appiconset 等）
+  let cands = tree.filter((t) => isImg(t) && /appiconset\/[^/]+\.(png|jpe?g)$/i.test(t.path));
+
+  // ② 退一步：仓库里的「预览图标」文件
+  //    iOS 18 的 AppIcon.icon（新格式，里面是 SVG+JSON，客户端直接用不了）
+  //    项目常同时放一张 PreviewIcon.png / icon-1024.png 之类的预览图
+  if (!cands.length) {
+    cands = tree.filter((t) => {
+      if (!isImg(t)) return false;
+      const base = t.path.split('/').pop().toLowerCase();
+      // 只在仓库根目录或一级目录里找，避免挑到素材目录里的小图
+      if (t.path.split('/').length > 2) return false;
+      return /^(preview|app)?[-_]?icon.*\.(png|jpe?g)$/i.test(base) || base === 'previewicon.png';
+    });
+  }
   if (!cands.length) return null;
 
   const name = String(appName || '').toLowerCase();
@@ -44,6 +54,11 @@ export function pickTreeIcon(tree, appName) {
     let score = 0;
     if (name && new RegExp(`(^|/)${escapeRe(name)}(/|$|\\.)`, 'i').test(t.path)) score += 500;
     score -= (t.path.split('/').length - 1) * 10; // 目录越浅越可能是主 target
+    const base = t.path.split('/').pop().toLowerCase();
+    // 深色/浅色变体：优先用主图标（不带 Dark/Light 的）
+    if (/dark|night|light/.test(base)) score -= 200;
+    // 「xxx 1.png」这种复制文件（macOS 自动加的空格数字）多半是备份
+    if (/\s\d+\.(png|jpe?g)$/i.test(base)) score -= 300;
     const kb = t.size / 1024;
     score += kb <= 300 ? Math.min(kb, 300) / 30 : -(kb - 300) / 30;
     return { t, score };
