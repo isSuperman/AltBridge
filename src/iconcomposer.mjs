@@ -114,6 +114,8 @@ export async function composeIconPng({ tree, branch, repoPath, fetchText }) {
     const out = await renderSvg(svg);
     return out.stdout ? Buffer.from(out.stdout) : null;
   } catch (e) {
+    // 别再静默吞了：合不出来要看得到原因（rsvg 没装 / 网络 / SVG 解析失败…）
+    console.warn('[iconcomposer] 合成失败:', String((e && e.message) || e).slice(0, 200));
     return null;
   }
 }

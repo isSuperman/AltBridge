@@ -62,7 +62,7 @@ const REPO_FIXED_COST = 3;  // repo + releases + tree
 const COST_PER_VERSION = 2; // 每个版本读 IPA 要 2 个请求
 const MAX_VERSIONS = 1;     // 每个仓库只取最新版
 // 缓存结构版本：改了 app 的字段结构（比如 subtitle 规则）就 +1，旧的单仓库缓存自动失效
-const CACHE_SCHEMA = 6;   // 6: 有 AppIcon.icon（iOS18 新格式）时优先用仓库里的成品 PNG
+const CACHE_SCHEMA = 7;   // 7: iOS18 .icon 格式可以在服务端合成 PNG 图标了
 // 正在重建中的主源（key → Promise）。
 // 改配置时后台会重建，同时前台请求进来也会重建 —— 不去重就会重复拉 GitHub。
 // 这里让所有触发方共用同一次构建。
