@@ -50,6 +50,8 @@ const env = {
   ADMIN_KEY,
   GH_TOKEN: process.env.GH_TOKEN || '',
   CACHE,
+  // 本地磁盘路径：IPA 备份写在 DATA_DIR/ipa-backups/（见 src/backup.mjs）
+  DATA_DIR,
   // 运行环境标记：Node/Docker 版没有 Cloudflare 的 50 子请求上限，
   // worker.js 据此启用「不限预算 + 并发构建」，不再出现 deferred / PARTIAL
   SELF_HOSTED: true,
@@ -209,8 +211,9 @@ async function prefetchMain() {
     const req = new Request(`http://127.0.0.1:${PORT}/refresh`, { headers: { 'user-agent': 'altbridge-prefetch' } });
     const res = await worker.fetch(req, env, ctx);
     const cacheState = res.headers.get('x-source-cache') || '';
-    await res.text(); // 消费掉 body，避免泄漏
+    const bodyText = await res.text(); // 消费掉 body，避免泄漏
     console.log(`[预热] ${new Date().toISOString().slice(11, 19)} ${res.status} ${cacheState} ${Date.now() - t0}ms`);
+    if (res.status >= 400) console.error('[预热] 错误内容:', bodyText.slice(0, 500));
   } catch (e) {
     console.error('[预热] 失败:', e?.message || e);
   } finally {

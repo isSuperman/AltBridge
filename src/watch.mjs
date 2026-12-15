@@ -13,6 +13,7 @@ const DEFAULTS = {
   ttl: 600,              // 主源缓存秒数（10 分钟）
   prerelease: false,     // 是否包含预发布版本
   proxy: '',             // GitHub 镜像前缀（空 = 直连）
+  backup: false,         // 是否把 IPA 备份到本地磁盘（仅 Docker/Node 版有效）
   watch: [],             // 初始仓库列表
 };
 // 允许范围：太短会疯狂打 GitHub API，太长客户端永远看不到更新
@@ -34,6 +35,8 @@ const PRERELEASE_KEY = 'config:prerelease';
 // GitHub token（明文存在 DATA_DIR 下的 KV 文件里）
 // 注意：这个值永远不返回给前端，管理页只看得到「已设置 / 未设置」
 const TOKEN_KEY = 'config:token';
+// 是否备份 IPA（'1' = 开）。只有 Docker/Node 版有本地磁盘，Worker 版忽略
+const BACKUP_KEY = 'config:backup';
 
 async function getWatch(env) {
   if (env.CACHE) {
@@ -191,9 +194,26 @@ async function getTokenStatus(env) {
   };
 }
 
+async function getBackup(env) {
+  if (env.CACHE) {
+    try {
+      const v = await env.CACHE.get(BACKUP_KEY);
+      if (v !== null) return v === '1';
+    } catch {}
+  }
+  return DEFAULTS.backup;
+}
+
+async function setBackup(env, on) {
+  if (!env.CACHE) throw new Error('没有绑定 KV，无法运行时修改');
+  await env.CACHE.put(BACKUP_KEY, on ? '1' : '0');
+  return !!on;
+}
+
 export {
   DEFAULTS,
   getWatch, getExclude, setWatch, setExclude, getFeeds, setFeeds, getProxy, setProxy,
   getTtl, setTtl, getName, setName, getPrerelease, setPrerelease,
   getToken, setToken, getTokenStatus,
+  getBackup, setBackup,
 };

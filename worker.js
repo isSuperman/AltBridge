@@ -4,6 +4,8 @@ import { fetchFeed, mergeFeeds } from './src/feeds.mjs';
 import { parseImport } from './src/parse.mjs';
 import { normalizePrefix, benchMirror } from './src/proxy.mjs';
 import { ADMIN_HTML, ADMIN_VERSION } from './src/admin.mjs';
+import { getBackup, setBackup } from './src/watch.mjs';
+import { isAvailable as backupAvailable, backupState, backupIpa, listBackups, backupRoot } from './src/backup.mjs';
 // worker.js — GitHub Release → AltStore/SideStore 源，跑在 Cloudflare Workers
 // 部署后：
 //   https://<worker>.<sub>.workers.dev/                源索引（apps.json）
@@ -62,7 +64,7 @@ const REPO_FIXED_COST = 3;  // repo + releases + tree
 const COST_PER_VERSION = 2; // 每个版本读 IPA 要 2 个请求
 const MAX_VERSIONS = 1;     // 每个仓库只取最新版
 // 缓存结构版本：改了 app 的字段结构（比如 subtitle 规则）就 +1，旧的单仓库缓存自动失效
-const CACHE_SCHEMA = 7;   // 7: iOS18 .icon 格式可以在服务端合成 PNG 图标了
+const CACHE_SCHEMA = 8;   // 8: 描述里加「来源」+ 更新日志 cleanMarkdown 清洗
 // 正在重建中的主源（key → Promise）。
 // 改配置时后台会重建，同时前台请求进来也会重建 —— 不去重就会重复拉 GitHub。
 // 这里让所有触发方共用同一次构建。
@@ -185,6 +187,29 @@ async function buildOne(repo, env, plain, force, maxVersions = MAX_VERSIONS, pro
   }
 }
 
+// ---------- IPA 备份（Docker/Node 版） ----------
+// 只对「新版本」做：backupState 认为已经备份过的不再下载。
+// ctx.waitUntil 后台跑，不阻塞源输出；失败了只记日志。
+async function scheduleBackups(env, ctx, apps, opts = {}) {
+  if (!env.SELF_HOSTED) return;            // Worker 没有磁盘
+  if (!(await getBackup(env))) return;      // 管理页没开
+  if (!backupAvailable(env)) return;        // 没有 DATA_DIR
+  const proxy = normalizePrefix(opts.proxy || (await getProxy(env)));
+  for (const app of apps || []) {
+    if (!app || !app.bundleIdentifier) continue;
+    try {
+      const st = backupState(env, app);
+      if (!st.need) continue;
+      const p = backupIpa(env, app, { proxy }).catch((e) => {
+        console.warn(`[备份] ${app.bundleIdentifier} 异常:`, String((e && e.message) || e));
+      });
+      try { ctx.waitUntil(p); } catch {}
+    } catch (e) {
+      console.warn(`[备份] ${app.bundleIdentifier} 检查失败:`, String((e && e.message) || e));
+    }
+  }
+}
+
 // 外部源里缓存命中的不占子请求，这里按「没命中」的数量估算
 function feedListUncached(results) {
   return (results || []).filter((r) => r && !r.cached).length;
@@ -292,6 +317,11 @@ async function build(repos, env, opts = {}) {
   // 有仓库因为预算被推迟时，这份结果不完整，标出来让调用方别缓存
   const incomplete = results.some((r) => r && r.deferred);
 
+  // 备份：主源构建完成后在后台把「有更新」的 IPA 落盘（仅 Node 版）
+  if (opts.ctx) {
+    try { scheduleBackups(env, opts.ctx, apps, { proxy }); } catch {}
+  }
+
   return {
     name: await getName(env),
     identifier: 'io.github.gh-source',
@@ -334,6 +364,21 @@ export default {
         }
       } catch {}
       return new Response('Not Found', { status: 404 });
+    }
+
+    // ---------- IPA 备份列表：/backups?key=K ----------
+    // 只给管理页看：列出 DATA_DIR/ipa-backups 下各 App 已备份的版本
+    if (path === 'backups') {
+      const K = env.ADMIN_KEY;
+      const given = request.headers.get('x-admin-key') || url.searchParams.get('key') || '';
+      if (!K || given !== K) {
+        return new Response(JSON.stringify({ error: '需要 ADMIN_KEY' }), { status: 403, headers: cors });
+      }
+      let items = [];
+      if (env.SELF_HOSTED) {
+        try { items = listBackups(env); } catch (e) { console.warn('[备份] 列表失败:', String((e && e.message) || e)); }
+      }
+      return new Response(JSON.stringify({ enabled: await getBackup(env), root: env.SELF_HOSTED ? backupRoot(env) : '', items }, null, 2), { headers: cors });
     }
 
     // 管理页版本号（前端用它判断自己是不是旧页面）
@@ -420,6 +465,8 @@ export default {
       let ttl = await getTtl(env);
       let sourceName = await getName(env);
       let prerelease = await getPrerelease(env);
+      let backupOn = await getBackup(env);
+      let backupChanged = false;
       // 保存前先记下旧值，用于「只删真正变化的缓存」
       const oldWatch = [...watch];
       const oldExclude = [...exclude];
@@ -451,6 +498,28 @@ export default {
         // 是否包含预发布
         if (typeof body.prerelease === 'boolean') {
           prerelease = await setPrerelease(env, body.prerelease);
+        }
+        // 是否备份 IPA（仅 Node 版有效）
+        if (typeof body.backup === 'boolean') {
+          const wasOn = backupOn;
+          backupChanged = !!body.backup !== wasOn;
+          backupOn = await setBackup(env, body.backup);
+          // 刚打开：把现有源里的 App 补备份一遍（后台跑，不等）
+          if (backupChanged && backupOn && env.SELF_HOSTED) {
+            const sweep = rebuildOnce('backup:sweep', async () => {
+              try {
+                const raw = await env.CACHE.get(`src:main:${prerelease ? '1' : ''}`, null, { allowExpired: true });
+                if (!raw) return;
+                const parsed = JSON.parse(raw);
+                if (parsed && Array.isArray(parsed.apps)) {
+                  await scheduleBackups(env, ctx, parsed.apps, { proxy });
+                }
+              } catch (e) {
+                console.warn('[备份] 补备份失败:', String((e && e.message) || e));
+              }
+            });
+            try { ctx.waitUntil(sweep); } catch {}
+          }
         }
         // GitHub token：传了就覆盖（空字符串 = 清除，回退到环境变量/匿名）
         // 前端永远不会拿回 token 本身，只拿得到状态
@@ -565,14 +634,16 @@ export default {
         // 管理页的保存请求会一直挂着，浏览器/反向代理先超时就报「添加失败」，
         // 其实配置早保存好了（刷新列表能看到）。改成后台重建，请求立刻返回。
         const visible = watch.filter((r) => !exclude.includes(r));
-        // 去重 key 带上配置指纹：配置一变就是新的一次重建，
-        // 不会错误地复用「上一版配置」的那次构建
+        // 去重 key 必须和前台请求（GET /）算出来的完全一致，否则两个都会各自 build 一次；
+        // 更糟的是：如果两个 key 不同，前台会 await 到一个「返回 undefined 的」Promise
+        // （/config 的准备函数不返回 build 结果），于是 src._incomplete 直接抛 TypeError → 502。
+        // 所以这里统一成与前台相同的 key 格式：`src:main:<pre>::<repos>|<feeds>|<name>|<pre?>`
         const fp = `${visible.join(',')}|${feeds.join(',')}|${sourceName}|${prerelease ? 1 : 0}`;
         const srcKeyForRebuild = `src:main:${prerelease ? '1' : ''}::${fp}`;
         const rebuild = rebuildOnce(srcKeyForRebuild, async () => {
           try {
             const src = visible.length || feeds.length
-              ? await build(visible, env, { proxy })
+              ? await build(visible, env, { proxy, ctx })
               : null;
             if (src) {
               delete src._incomplete;
@@ -589,7 +660,10 @@ export default {
               await env.CACHE.delete(`src:main:${prerelease ? '1' : ''}`).catch(() => {});
               await env.CACHE.delete(`src:main:${prerelease ? '1' : ''}:plain`).catch(() => {});
             }
-          } catch {}
+            return src;
+          } catch {
+            return null;
+          }
         });
         try { ctx.waitUntil(rebuild); } catch { /* 不支持 waitUntil 就让它自己跑完 */ }
       }
@@ -597,6 +671,9 @@ export default {
         op, watch, exclude, feeds, proxy, ttl, name: sourceName, prerelease,
         token: await getTokenStatus(env),
         defaults: DEFAULTS,
+        backup: backupOn,
+        backupAvailable: env.SELF_HOSTED === true,   // 前端据此显示「仅 Docker 版可用」
+        backupRoot: env.SELF_HOSTED ? backupRoot(env || {}) : '',
         // 管理页自身的版本（内容哈希）：前端据此发现「服务端更新了，该刷新页面」
         version: ADMIN_VERSION,
         // 主源缓存状态：给管理页显示「源是否新鲜」（/config 用 GET 时顺便算）
@@ -693,7 +770,7 @@ export default {
         if (expired) {
           ctx.waitUntil((async () => {
             try {
-              const fresh = await rebuildOnce(rebuildKey, () => build(repos, env, { plain, force: false, skipFeeds: !!m }));
+              const fresh = await rebuildOnce(rebuildKey, () => build(repos, env, { plain, force: false, skipFeeds: !!m, ctx }));
               delete fresh._incomplete;
               if (srcMeta) {
                 fresh._cfgRepos = srcMeta.repos;
@@ -714,7 +791,11 @@ export default {
       const rebuildKey = srcMeta
         ? `${key}::${srcMeta.repos}|${srcMeta.feeds}|${srcMeta.name}|${pre ? 1 : 0}`
         : key;
-      const src = await rebuildOnce(rebuildKey, () => build(repos, env, { plain, force, skipFeeds: !!m }));
+      let src = await rebuildOnce(rebuildKey, () => build(repos, env, { plain, force, skipFeeds: !!m, ctx }));
+      if (!src) {
+        // 共用了一次失败的重建（/config 那边 catch 后返回 null）→ 自己再建一次
+        src = await build(repos, env, { plain, force, skipFeeds: !!m, ctx });
+      }
       const incomplete = src._incomplete === true;
       delete src._incomplete;
       if (srcMeta) {

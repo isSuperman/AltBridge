@@ -10,7 +10,7 @@
 
 import { readInfoPlist, readCentralDirectory } from './ipa.mjs';
 import { parsePlist } from './bplist.mjs';
-import { normalizeMarkdown, toPlainText, toSubtitle } from './desc.mjs';
+import { normalizeMarkdown, toPlainText, toSubtitle, cleanMarkdown } from './desc.mjs';
 import { pickAppName } from './appname.mjs';
 import { resolveIcon, avatarFallback } from './icon.mjs';
 
@@ -79,14 +79,32 @@ export function fallbackIcon(repo) {
   return avatarFallback(repo);
 }
 
+// ---------- 来源 ----------
+// 描述末尾统一追加「来源：...」一行，客户端里一眼能看出这个 App 是从哪来的。
+//   - 自有仓库：GitHub 仓库地址
+//   - 外部源：由 mergeFeeds 打戳（见 src/feeds.mjs），这里不重复处理
+export function repoSource(repo) {
+  return `https://github.com/${repo}`;
+}
+
+export function appendSource(text, source) {
+  const body = String(text == null ? '' : text).trim();
+  const tail = `来源：${source}`;
+  if (!body) return tail;
+  if (body.includes(tail)) return body;
+  return `${body}\n\n${tail}`;
+}
+
 // ---------- 版本说明 ----------
 
 function versionDescription(releaseBody, appName, plain) {
   const raw = String(releaseBody || '').trim();
   if (!raw) return `${appName} 新版本已发布。`;
-  if (plain) return toPlainText(raw) || `${appName} 新版本已发布。`;
-  const md = normalizeMarkdown(raw).trim();
-  return md || `${appName} 新版本已发布。`;
+  // 统一整理：去掉标题 #、引用 >、alert、分割线、代码围栏、HTML 标签、图片、链接语法等
+  // （Release 正文是作者随手写的 Markdown，在客户端里原样显示很乱）
+  const cleaned = cleanMarkdown(raw).trim() || toPlainText(raw) || '';
+  if (!cleaned) return `${appName} 新版本已发布。`;
+  return cleaned;
 }
 
 // ---------- 单个应用 ----------
@@ -189,7 +207,10 @@ export async function buildApp(repo, opts = {}) {
       downloadURL: ipa.browser_download_url,
       size: ipa.size,
       minOSVersion: meta.MinimumOSVersion || '15.0',
-      localizedDescription: versionDescription(rel.body, meta.CFBundleDisplayName || info.name || repo, plain),
+      localizedDescription: appendSource(
+        versionDescription(rel.body, meta.CFBundleDisplayName || info.name || repo, plain),
+        repoSource(repo),
+      ),
       beta: !!rel.prerelease,
     });
   }
@@ -238,13 +259,15 @@ export async function buildApp(repo, opts = {}) {
   // 副标题和简介必须是不同的东西，否则客户端会把同一段话显示两遍：
   //   subtitle          → 一句话，取描述的第一句，截到 60 字左右
   //   localizedDescription → 完整描述（仓库 About 原文）
+  // 来源：固定放在描述最后（仓库地址）
+  const sourceURL = repoSource(repo);
   const app = {
     name,
     bundleIdentifier,
     developerName: owner,
     // 描述本身很短时，副标题再抄一遍就等于重复显示 —— 改用开发者信息
     subtitle: subtitleOf(summary, name, owner),
-    localizedDescription: plain ? toPlainText(summary || fallback) : (summary || fallback),
+    localizedDescription: appendSource(cleanMarkdown(summary || fallback), sourceURL),
     iconURL,
     tintColor: '1F6FEB',
     category: 'Developer',
@@ -255,6 +278,7 @@ export async function buildApp(repo, opts = {}) {
     versionDescription: first.localizedDescription,
     downloadURL: first.downloadURL,
     size: first.size,
+    sourceURL,
   };
 
   // bundleIdentifier 只会来自 Info.plist

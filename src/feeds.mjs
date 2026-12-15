@@ -9,6 +9,7 @@
 //   原样合并最省、最稳。
 
 import { fetchGithub } from './proxy.mjs';
+import { cleanMarkdown } from './desc.mjs';
 
 const UA = { 'user-agent': 'gh-source/1.0' };
 const TTL = 600;          // 外部源整体缓存 10 分钟
@@ -68,6 +69,37 @@ export async function fetchFeed(url, cache, proxy = '') {
  * 把多个外部源的 apps 合并进来。
  * 去重规则：bundleIdentifier 重复时保留先出现的，后面的跳过。
  */
+
+// 给外部源的 App 追加来源。原对象可能被上游复用，这里复制一份再改。
+function stampFeedSource(app, feedUrl) {
+  const tail = `来源：${feedUrl}`;
+  const add = (text) => {
+    const body = String(text == null ? '' : text).trim();
+    if (!body) return tail;
+    if (body.includes(tail)) return body;
+    return body + '\n\n' + tail;
+  };
+  const out = { ...app };
+  // 外部源的描述同样是作者写的 Markdown（### 标题、**粗体**、[链接](url)…），
+  // 和自有仓库一样统一清洗一遍，保证整个源里的显示风格一致
+  if (typeof out.localizedDescription === 'string') {
+    out.localizedDescription = add(cleanMarkdown(out.localizedDescription));
+  } else if (!out.localizedDescription) {
+    out.localizedDescription = tail;
+  }
+  // 版本描述是数组时，也给每个版本清洗 + 追加（客户端在「新版本」页看的是它）
+  if (Array.isArray(out.versions)) {
+    out.versions = out.versions.map((v) => (v && typeof v.localizedDescription === 'string'
+      ? { ...v, localizedDescription: add(cleanMarkdown(v.localizedDescription)) }
+      : v));
+  }
+  if (typeof out.versionDescription === 'string' && out.versionDescription) {
+    out.versionDescription = add(cleanMarkdown(out.versionDescription));
+  }
+  if (!out.sourceURL) out.sourceURL = feedUrl;
+  return out;
+}
+
 export function mergeFeeds(localApps, feedResults) {
   const apps = [...localApps];
   const seen = new Set(apps.map((a) => a && a.bundleIdentifier).filter(Boolean));
@@ -80,11 +112,13 @@ export function mergeFeeds(localApps, feedResults) {
       errors.push({ feed: res.meta && res.meta.url, error: res.error });
       continue;
     }
+    const feedUrl = (res.meta && res.meta.url) || '';
     for (const app of res.apps) {
       if (!app || !app.bundleIdentifier) continue;
       if (seen.has(app.bundleIdentifier)) continue;
       seen.add(app.bundleIdentifier);
-      apps.push(app);
+      // 外部源的 App 原样合并，但把来源写清楚（描述末尾一行 + sourceURL 字段）
+      apps.push(feedUrl ? stampFeedSource(app, feedUrl) : app);
       added++;
     }
   }

@@ -89,6 +89,7 @@ docker run -d --name altbridge \
 | 缓存刷新间隔 | `600` 秒 | 主源多久重建一次（30 秒 ~ 1 天） |
 | 包含预发布 | 关 | 是否连 beta / alpha 版本一起列出 |
 | GitHub Token | 环境变量 | 页面里填写/替换/清除，**不会回显**，只显示 `ghp_…5Kxy` |
+| 备份 IPA | 关 | 有更新时把最新版 IPA 存到 `DATA_DIR/ipa-backups/`，每个 App 留 3 个版本（仅 Docker 版） |
 
 Token 优先级：管理页设置 > 环境变量 `GH_TOKEN` > 匿名（每小时 60 次）。
 清除页面里的 token 会回退到环境变量，而不是直接变匿名。
@@ -213,6 +214,7 @@ deflate）。系统解码器不认，还原要解压 → 改像素 → 重压缩
 | GitHub Token | 环境变量 | 页面填写/替换/清除，不回显 |
 | 缓存刷新间隔 | 600 秒 | 30 秒 ~ 1 天 |
 | GitHub 镜像 | 直连 | 可测速后再决定 |
+| 备份 IPA | 关 | 有更新时后台下载到 `DATA_DIR/ipa-backups/<bundleId>/`，每个 App 保留最新 3 个版本；「查看已备份」可看列表（仅 Docker 版） |
 
 **源地址**：显示 `http://<host>/`，粘贴到 SideStore 里。
 
@@ -228,11 +230,65 @@ GET  /config                                  查看（需 X-Admin-Key 头或 ?k
 GET  /config?key=K&op=add|del|set&repo=a/b,c/d
 GET  /config?key=K&op=exclude|unexclude&repo=a/b
 GET  /config?key=K&op=up|down&repo=a/b        调顺序
-POST /config  body={"watch":[...],"exclude":[...]}   整体覆盖（管理页用这个）
+POST /config  body={"watch":[...],"exclude":[...],"backup":true}   整体覆盖（管理页用这个）
+GET  /backups                                  已备份的 IPA 列表（需 X-Admin-Key）
 ```
 
 旧的 `/?ui` 页面已移除，`/?ui` 现在等同于主源。
 
+
+## IPA 备份（Docker / Node 版）
+
+管理页「源设置 → 备份 IPA」打开后，每次有更新（bundleIdentifier + version + buildVersion
+之前没备份过）会在**后台**把最新版 IPA 下载到：
+
+```
+/data/ipa-backups/<bundleIdentifier>/
+  ├── 1.2.0-4.ipa
+  ├── 1.1.0-3.ipa        ← 只保留最新 3 个
+  └── _meta.json         ← 版本列表（version / buildVersion / size / savedAt）
+```
+
+- **怎么触发**：主源构建（手动 `/refresh`、定时预热、配置变更重建）完成后，对每个 App
+  调 `backupState()`；已有这个文件就跳过，没有就下载 → 写临时文件 → rename 落盘 → 更新 `_meta.json`
+  → 删除超出 3 个的旧文件。全部通过 `ctx.waitUntil` 在后台跑，**不阻塞源输出**。
+- **失败不影响业务**：下载超时（5 分钟）、磁盘满、权限错都只 `console.warn`，源照常输出。
+- **镜像**：备份走管理页配的 GitHub 镜像（失败自动回退直连）。
+- **Cloudflare Worker 版**：没有本地磁盘 → `isAvailable()` 返回 false，开关显示「仅 Docker 版可用」，后端跳过。
+- 打开开关时如果主源缓存里已有 App，会立刻补备份一遍（不需要等下一次更新）。
+- 接口：`GET /backups`（需 `X-Admin-Key`）返回 `{enabled, root, items:[{bundleIdentifier,name,versions,size,updatedAt}]}`。
+
+## 描述里的「来源」
+
+每个 App 的描述末尾都会加一行来源，方便在客户端里看出它来自哪里：
+
+- **自有仓库**：`来源：https://github.com/<owner>/<repo>`
+- **外部源**：`来源：<外部源的 json 地址>`（在 `mergeFeeds` 合并时打戳，描述同样经过 `cleanMarkdown` 清洗）
+
+同时写在 `localizedDescription`、每个 `versions[].localizedDescription`
+（客户端「新版本」页显示的是它）和顶层字段 `sourceURL` 里。
+
+## 更新日志格式整理（cleanMarkdown）
+
+Release 正文是作者随手写的 Markdown，AltStore / SideStore 里经常显示成
+`### 标题`、`> [!IMPORTANT]`、`---`、```` ```js ````、`<img>`、`![](...)` 这类原始符号。
+`src/desc.mjs` 的 `cleanMarkdown()` 统一整理成好读的纯文本：
+
+| 原始 | 处理后 |
+|---|---|
+| `## 标题` | `标题`（单独成行） |
+| `- item` / `* item` / `1. item` | `• item` / `1. item`（保留层级缩进） |
+| `**粗体**` `*斜体*` `` `代码` `` ~~删除~~ | 去掉符号，保留文字 |
+| `[文字](url)` / `![alt](url)` | `文字` / `alt` |
+| `> [!IMPORTANT] 标题` `> 正文` | 去掉 alert 标记和 `>`，保留正文 |
+| `---` 分割线 | 去掉 |
+| ```` ```lang ... ``` ```` | 去掉围栏，内容缩进两格保留 |
+| `<img alt="x">` `<br>` `<details>` 等 | 按语义转文字 / 换行 |
+| 表格 `| a | b |` | `a ｜ b`（去掉 `|---|` 分隔行） |
+| 英文段落按 80 列折行 | 合并成一段（中文不动） |
+| 转义 `\*` `\_` | 还原为 `*` `_` |
+
+用于 `versionDescription`、`localizedDescription`（以及 `?plain=1` 的纯文本模式）。
 
 ## 缓存策略
 

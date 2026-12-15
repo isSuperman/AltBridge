@@ -211,6 +211,23 @@ body.saving button:not(.allow-while-saving){opacity:.5;pointer-events:none}
     <div class="hint" style="margin:6px 0 0">
       勾选后会连 prerelease 的 Release 一起列出来；改完需要重建缓存，会稍慢一点。
     </div>
+
+    <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--line)">
+      <div style="display:flex;align-items:center;gap:8px">
+        <input id="backupInput" type="checkbox" style="width:auto;margin:0">
+        <label for="backupInput" style="margin:0;font-weight:400">备份 IPA 到本地（仅 Docker 版）</label>
+      </div>
+      <div class="hint" style="margin:6px 0 0">
+        开启后，每次有更新会在后台把最新版 IPA 下载到 <code>数据目录/ipa-backups/&lt;bundleId&gt;/</code>，
+        每个 App 只保留最新 <b>3</b> 个版本；旧版本自动清理。下载失败只记日志，不影响源。
+      </div>
+      <div id="backupMsg" class="msg"></div>
+      <div class="row" style="margin-top:8px">
+        <button id="backupShowBtn" class="ghost">查看已备份</button>
+        <span id="backupSummary" style="font-size:12.5px;color:var(--muted)"></span>
+      </div>
+      <div id="backupList" style="margin-top:8px"></div>
+    </div>
     <div id="nameMsg" class="msg"></div>
 
     <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--line)">
@@ -297,7 +314,7 @@ body.saving button:not(.allow-while-saving){opacity:.5;pointer-events:none}
 })();
 const $ = (id) => document.getElementById(id);
 const storeKey = 'gh-source-admin-key';
-let state = { watch: [], exclude: [], feeds: [], proxy: '', ttl: 600, name: '', prerelease: false, token: {}, defaults: {}, cache: null };
+let state = { watch: [], exclude: [], feeds: [], proxy: '', ttl: 600, name: '', prerelease: false, backup: false, backupAvailable: false, token: {}, defaults: {}, cache: null };
 // 记住页面加载时的服务端版本；之后每次响应对比，不一致就提示刷新
 let pageVersion = null;
 
@@ -423,6 +440,8 @@ async function load(quiet) {
     state.ttl = j.ttl || 600;
     state.name = j.name || '';
     state.prerelease = !!j.prerelease;
+    state.backup = !!j.backup;
+    state.backupAvailable = !!j.backupAvailable;
     state.token = j.token || {};
     state.defaults = j.defaults || {};
     state.cache = { state: j.state, ageSeconds: j.ageSeconds, generatedAt: j.generatedAt };
@@ -431,6 +450,7 @@ async function load(quiet) {
     renderProxy();
     renderTtl();
     renderName();
+    renderBackup();
     renderToken();     // 漏了这一行 → 改完名称后 token 提示不会刷新
     renderSummary();
     if (!quiet) setBusy(false, '');
@@ -450,7 +470,7 @@ async function save(note) {
   try {
     const j = await api('/config', {
       method: 'POST',
-      body: JSON.stringify({ watch: state.watch, exclude: state.exclude, feeds: state.feeds, proxy: state.proxy, ttl: state.ttl, name: state.name, prerelease: state.prerelease }),
+      body: JSON.stringify({ watch: state.watch, exclude: state.exclude, feeds: state.feeds, proxy: state.proxy, ttl: state.ttl, name: state.name, prerelease: state.prerelease, backup: state.backup }),
     });
     checkVersion(j);
     state.watch = j.watch;
@@ -460,6 +480,8 @@ async function save(note) {
     state.ttl = j.ttl || 600;
     state.name = j.name || '';
     state.prerelease = !!j.prerelease;
+    state.backup = !!j.backup;
+    state.backupAvailable = !!j.backupAvailable;
     state.token = j.token || {};
     state.defaults = j.defaults || {};
     state.cache = { state: j.state, ageSeconds: j.ageSeconds, generatedAt: j.generatedAt };
@@ -468,6 +490,7 @@ async function save(note) {
     renderProxy();
     renderTtl();
     renderName();
+    renderBackup();
     renderToken();
     renderSummary();
     setBusy(true, '已保存，正在刷新…');
@@ -760,6 +783,70 @@ $('preInput').onchange = () => {
   state.name = $('nameInput').value.trim() || state.name;
   save('正在保存源设置…').then((ok) => { if (ok) { msg($('nameMsg'), '已保存', 'ok'); toast('源设置已保存', 'ok'); } });
 };
+function renderBackup() {
+  if (!$('backupInput')) return;
+  $('backupInput').checked = !!state.backup;
+  $('backupInput').disabled = !state.backupAvailable;
+  if (!state.backupAvailable) {
+    msg($('backupMsg'), '当前是 Cloudflare Worker 版（没有本地磁盘），仅 Docker 版可用', 'err');
+  } else {
+    msg($('backupMsg'), state.backup
+      ? '已开启：有更新时后台自动备份，每个 App 保留最新 3 个版本'
+      : '未开启：不会备份 IPA', '');
+  }
+}
+$('backupShowBtn').onclick = async () => {
+  const box = $('backupList');
+  const btn = $('backupShowBtn');
+  if (box.style.display !== 'none' && box.innerHTML) { box.style.display = 'none'; box.innerHTML = ''; return; }
+  btn.disabled = true;
+  try {
+    const j = await api('/backups');
+    const items = j.items || [];
+    let total = 0;
+    items.forEach((it) => { total += it.size || 0; });
+    $('backupSummary').textContent = items.length
+      ? `${items.length} 个 App · ${(total / 1048576).toFixed(1)} MB`
+      : '还没有备份';
+    if (!items.length) { box.style.display = 'block'; box.innerHTML = '<div class="empty">还没有备份（开开关后首次有更新才会开始备份）</div>'; return; }
+    box.style.display = 'block';
+    box.innerHTML = '';
+    items.forEach((it) => {
+      const row = document.createElement('div');
+      row.className = 'item';
+      row.style.display = 'block';
+      const title = document.createElement('div');
+      title.style.cssText = 'font-weight:500;font-size:13.5px;word-break:break-all';
+      title.textContent = (it.name || it.bundleIdentifier) + ' ';
+      const id = document.createElement('span');
+      id.style.cssText = 'color:var(--muted);font-size:12px;font-weight:400';
+      id.textContent = it.bundleIdentifier;
+      title.appendChild(id);
+      row.appendChild(title);
+      const sub = document.createElement('div');
+      sub.style.cssText = 'font-size:12px;color:var(--muted);margin-top:4px;line-height:1.7';
+      sub.innerHTML = (it.versions || []).map((v) => escapeHtml(v.file) + ' <span style="opacity:.7">' + (v.size ? ((v.size / 1048576).toFixed(1) + ' MB') : '') + '</span>').join('<br>');
+      row.appendChild(sub);
+      box.appendChild(row);
+    });
+  } catch (e) {
+    toast('读取备份列表失败：' + e.message, 'err', 4000);
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+$('backupInput').onchange = () => {
+  if (!state.backupAvailable) { $('backupInput').checked = false; return; }
+  state.backup = $('backupInput').checked;
+  save('正在保存备份设置…').then((ok) => {
+    if (ok) {
+      msg($('backupMsg'), state.backup ? '已开启备份' : '已关闭备份', 'ok');
+      toast(state.backup ? '已开启 IPA 备份' : '已关闭备份', 'ok');
+    }
+  });
+};
+
 $('nameResetBtn').onclick = async () => {
   const d = (state.defaults && state.defaults.name) || 'My Apps';
   $('nameInput').value = d;
@@ -986,6 +1073,7 @@ function showPanel() {
   renderProxy();
   renderTtl();
   renderName();
+  renderBackup();
   renderToken();
   renderSummary();
 }
