@@ -242,6 +242,65 @@ body.saving button:not(.allow-while-saving){opacity:.5;pointer-events:none}
   details.group>summary{padding:14px}
 }
 
+/* ============================================================
+   分段导航（固定在顶栏内，不随页面滚动）
+   ============================================================ */
+header.top .wrap{flex-wrap:wrap;row-gap:0}
+nav.seg{display:flex;gap:4px;padding:4px 0 8px;width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+nav.seg::-webkit-scrollbar{display:none}
+nav.seg button{flex:1;min-width:0;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 6px;font-size:13px;font-weight:500;border-radius:10px;background:transparent;border:0;color:var(--muted);transition:background .15s,color .15s;white-space:nowrap}
+nav.seg button svg{width:15px;height:15px;flex:0 0 auto}
+nav.seg button:hover{color:var(--fg);background:color-mix(in srgb,var(--fg) 5%,transparent)}
+nav.seg button.on{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.pane{display:block}
+.pane[hidden]{display:none !important}
+
+/* 卡片头的操作按钮行 */
+.card-head .ops{display:flex;gap:6px;flex:0 0 auto}
+.section-title{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--fg-2);margin:22px 0 8px;letter-spacing:.1px}
+.section-title .cnt{font-weight:400;color:var(--muted);font-size:12px}
+.section-title .grow{flex:1}
+.section-title svg{width:15px;height:15px;color:var(--muted)}
+
+/* 空状态 */
+.empty-state{text-align:center;padding:28px 16px;color:var(--muted)}
+.empty-state .icon{width:34px;height:34px;margin:0 auto 10px;display:block;opacity:.45}
+.empty-state p{margin:0 0 12px;font-size:13.5px}
+
+/* 列表卡（仓库 / 外部源） */
+.list-card{padding:4px 18px}
+@media (max-width:420px){.list-card{padding:4px 14px}}
+.list-card .item{padding:12px 0}
+.list-card .empty{padding:18px 0}
+.item .name small{display:block;font-size:11.5px;color:var(--muted);font-weight:400;overflow:hidden;text-overflow:ellipsis}
+.item .name{line-height:1.35}
+.item .name small{margin-top:2px}
+
+/* 底部弹窗（sheet） */
+#sheetMask{position:fixed;inset:0;background:rgba(15,23,42,.5);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);z-index:75;display:none;align-items:flex-end;justify-content:center;padding:0}
+#sheetMask.show{display:flex;animation:fadein .15s}
+#sheet{background:var(--card);border:1px solid var(--line);border-radius:18px 18px 0 0;width:100%;max-width:560px;max-height:88vh;overflow:auto;box-shadow:var(--shadow-lg);padding:18px 18px calc(18px + env(safe-area-inset-bottom));animation:up .22s cubic-bezier(.2,.9,.3,1.1)}
+@keyframes up{from{transform:translateY(24px);opacity:.6}to{transform:none;opacity:1}}
+@media (min-width:640px){
+  #sheetMask{align-items:center;padding:22px}
+  #sheet{border-radius:18px}
+}
+#sheet .sheet-title{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:650;margin:0 0 14px}
+#sheet .sheet-title .grow{flex:1}
+#sheet .sheet-close{background:transparent;border:0;color:var(--muted);padding:6px;border-radius:8px;font-size:13px}
+#sheet .sheet-close:hover{background:var(--card-2);color:var(--fg)}
+#sheet .sheet-body{font-size:14px}
+#sheet .sheet-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+
+/* 状态行 + 工具按钮 */
+.toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:-4px 0 12px;min-height:30px}
+.toolbar .msg{margin:0}
+.toolbar button{flex:0 0 auto}
+
+/* 分段内容里的提示框 */
+.tip{font-size:12.5px;color:var(--muted);line-height:1.65;margin-top:10px}
+.tip b{color:var(--fg-2)}
+
 </style>
 </head>
 <body>
@@ -254,6 +313,20 @@ body.saving button:not(.allow-while-saving){opacity:.5;pointer-events:none}
     <span class="title">AltBridge</span>
     <span class="spacer"></span>
     <button id="logoutBtn" class="ghost btn-sm hide" title="退出登录">退出</button>
+    <nav class="seg hide" id="mainNav">
+      <button data-seg="repos" class="on">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></svg>仓库
+      </button>
+      <button data-seg="settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33h0a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51h0a1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v0a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>设置
+      </button>
+      <button data-seg="backups">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5"/><path d="M3 12c0 1.7 4 3 9 3s9-1.3 9-3"/></svg>备份
+      </button>
+      <button data-seg="source">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 007.5.5l3-3a5 5 0 00-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 00-7.5-.5l-3 3a5 5 0 007 7l1.7-1.7"/></svg>源地址
+      </button>
+    </nav>
   </div>
 </header>
 
@@ -279,227 +352,240 @@ body.saving button:not(.allow-while-saving){opacity:.5;pointer-events:none}
 </div>
 
 <!-- 管理 -->
-<div id="panel" class="hide" style="padding-top:20px">
-
-  <div class="hero">
-    <h1>源管理</h1>
-    <p>管理这个源包含的仓库、外部源与显示设置</p>
-  </div>
+<div id="panel" class="hide" style="padding-top:16px">
 
   <div id="summary" class="banner"></div>
+  <div class="toolbar">
+    <div id="status" class="msg"></div>
+    <span class="grow"></span>
+    <button id="reloadBtn" class="ghost xs icon" title="重新读取管理页的数据">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 11-2.6-6.4"/><path d="M21 3v5h-5"/></svg>重新加载
+    </button>
+    <button id="refreshSrcBtn" class="ghost xs icon" title="绕过缓存，立刻重新构建源">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 11-2.6-6.4"/><path d="M21 3v5h-5"/></svg>重建源
+    </button>
+  </div>
 
-  <nav class="tabs">
-    <a href="#g-repos" class="on">仓库</a>
-    <a href="#g-settings">源设置</a>
-    <a href="#g-connect">源地址</a>
-  </nav>
+  <!-- ================= 分段 1：仓库 ================= -->
+  <section class="pane" id="pane-repos">
 
-  <!-- ============ 仓库 ============ -->
-  <details class="group" id="g-repos" open>
-    <summary>
-      <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
-      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></svg>
-      仓库
-      <span class="cnt" id="cntRepos"></span>
-    </summary>
-    <div class="body">
-
-      <div class="card">
-        <label class="block" for="addInput">添加仓库</label>
-        <div class="row nowrap">
-          <input id="addInput" class="grow" placeholder="owner/repo，或粘贴 GitHub 地址" enterkeyhint="go">
-          <button id="addBtn" class="icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-            添加
-          </button>
-        </div>
-        <div id="addMsg" class="msg"></div>
-      </div>
-
-      <div class="card">
-        <div class="row" style="justify-content:space-between;margin-bottom:6px">
-          <span class="block" style="margin:0">当前仓库 <span class="chip" style="margin-left:4px"><b id="count">0</b></span></span>
-          <span class="row" style="gap:6px">
-            <button id="refreshSrcBtn" class="ghost xs icon" title="绕过缓存，立刻重新构建源">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 11-2.6-6.4"/><path d="M21 3v5h-5"/></svg>
-              重建源
-            </button>
-            <button id="reloadBtn" class="ghost xs icon" title="重新读取管理页的数据">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 11-2.6-6.4"/><path d="M21 3v5h-5"/></svg>
-              重新加载
-            </button>
-          </span>
-        </div>
-        <div id="status" class="msg"></div>
-        <div id="list"><div class="empty">加载中…</div></div>
-        <div class="hint">
-          「↑ / ↓」调整在源里的显示顺序；「删除」会从配置里移除这个仓库。修改后自动保存，客户端下拉刷新即可看到。<br>
-          「重建源」是绕过缓存立刻重新拉 GitHub（一般不用点，缓存过期会自动重建）。
-        </div>
-      </div>
-
-      <div class="card">
-        <label class="block">外部源</label>
-        <div class="hint" style="margin:-2px 0 10px">
-          直接填写别人做好的 apps.json 链接，里面所有 App 会原样并进你的源，不做二次解析。
-        </div>
-        <div class="row nowrap">
-          <input id="feedInput" class="grow" placeholder="https://.../altsource.json" enterkeyhint="go">
-          <button id="feedAddBtn">添加</button>
-        </div>
-        <div id="feedMsg" class="msg"></div>
-        <div id="feedList" style="margin-top:6px"></div>
-      </div>
-
-      <div class="card">
-        <label class="block" for="importBox">批量导入 / 导出</label>
-        <div class="hint" style="margin:-2px 0 10px">
-          一行一个，可以混着写：<code>owner/repo</code>、GitHub 地址、外部源 .json 链接。会按内容自动识别成仓库还是外部源。
-        </div>
-        <textarea id="importBox" rows="6" placeholder="altstoreio/AltStore&#10;https://github.com/huami1314/Facet&#10;https://raw.githubusercontent.com/xxx/yyy/main/altsource.json"></textarea>
-        <div class="row" style="margin-top:10px">
-          <button id="importBtn">导入</button>
-          <button id="exportBtn" class="ghost">导出当前配置</button>
-          <button id="copyBtn" class="ghost">复制</button>
-        </div>
-        <label class="switch" style="margin-top:6px">
-          <input type="checkbox" id="replaceAll">
-          <span class="sw-text"><span class="sw-title">替换现有配置</span></span>
-        </label>
-        <div id="importMsg" class="msg"></div>
-      </div>
-
+    <div class="section-title">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></svg>
+      仓库 <span class="cnt" id="cntRepos"></span><span id="count" class="hide">0</span>
+      <span class="grow"></span>
+      <button id="addRepoBtn" class="soft xs icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>添加仓库
+      </button>
     </div>
-  </details>
-
-  <!-- ============ 源设置 ============ -->
-  <details class="group" id="g-settings">
-    <summary>
-      <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
-      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33h0a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51h0a1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v0a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
-      源设置
-      <span class="cnt">名称 · 预发布 · Token · 刷新间隔 · 镜像</span>
-    </summary>
-    <div class="body">
-
-      <div class="card">
-        <label class="block">GitHub 镜像加速</label>
-        <div class="hint" style="margin:-2px 0 10px">
-          填一个代理前缀（如 <code>https://gh-proxy.com/</code>），下载 IPA 和图标会走它。只在所选镜像可用时生效，失败会自动回退直连。
-          <br>API 请求（api.github.com）<b>不会</b>走镜像，避免把 token 交给第三方。
-        </div>
-        <input id="proxyInput" placeholder="https://gh-proxy.com/  （留空 = 直连）">
-        <div class="row" style="margin-top:10px">
-          <button id="proxySaveBtn">保存</button>
-          <button id="proxyTestBtn" class="ghost">测速</button>
-          <button id="proxyOffBtn" class="ghost">关闭镜像</button>
-        </div>
-        <div class="row" style="margin-top:8px;gap:6px">
-          <button class="ghost xs" data-preset="https://gh-proxy.com/">gh-proxy.com</button>
-          <button class="ghost xs" data-preset="https://ghproxy.net/">ghproxy.net</button>
-          <button class="ghost xs" data-preset="https://ghfast.top/">ghfast.top</button>
-        </div>
-        <div id="proxyMsg" class="msg"></div>
-      </div>
-
-      <div class="card">
-        <label class="block" for="nameInput">源名称</label>
-        <div class="hint" style="margin:-2px 0 10px">显示在 AltStore / SideStore 里的源名称。</div>
-        <div class="row nowrap">
-          <input id="nameInput" class="grow" placeholder="My Apps">
-          <button id="nameSaveBtn">保存</button>
-          <button id="nameResetBtn" class="ghost">恢复默认</button>
-        </div>
-
-        <div class="sub-card">
-          <label class="switch" style="padding:0" for="preInput">
-            <input id="preInput" type="checkbox">
-            <span class="sw-text">
-              <span class="sw-title">包含预发布版本</span>
-              <span class="sw-desc">勾选后会连 prerelease 的 Release 一起列出来（beta / alpha）；改完需要重建缓存，会稍慢一点。</span>
-            </span>
-          </label>
-        </div>
-
-        <div class="sub-card">
-          <label class="switch" style="padding:0" for="backupInput">
-            <input id="backupInput" type="checkbox">
-            <span class="sw-text">
-              <span class="sw-title">备份 IPA 到本地 <span class="chip" style="margin-left:4px">仅 Docker 版</span></span>
-              <span class="sw-desc">每次有更新会在后台把最新版 IPA 下载到 <code>数据目录/ipa-backups/&lt;bundleId&gt;/</code>，每个 App 只保留最新 <b>3</b> 个版本；下载失败只记日志，不影响源。</span>
-            </span>
-          </label>
-          <div id="backupMsg" class="msg"></div>
-          <div class="row" style="margin-top:8px">
-            <button id="backupShowBtn" class="ghost xs icon">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5"/><path d="M3 12c0 1.7 4 3 9 3s9-1.3 9-3"/></svg>
-              查看已备份
-            </button>
-            <span id="backupSummary" style="font-size:12.5px;color:var(--muted)"></span>
-          </div>
-          <div id="backupList" style="margin-top:8px"></div>
-        </div>
-
-        <div id="nameMsg" class="msg"></div>
-      </div>
-
-      <div class="card">
-        <label class="block" for="tokenInput">GitHub Token</label>
-        <div class="hint" style="margin:-2px 0 10px">
-          不填会受 GitHub 每小时 <b>60 次</b>匿名限额，仓库多了会拉不全。在 GitHub → Settings → Developer settings → Personal access tokens 生成，勾选 <code>public_repo</code> 即可。
-        </div>
-        <div class="row nowrap">
-          <input id="tokenInput" type="password" class="grow" placeholder="留空 = 不修改" autocomplete="off">
-          <button id="tokenSaveBtn">保存</button>
-          <button id="tokenClearBtn" class="ghost">清除</button>
-        </div>
-        <div id="tokenMsg" class="msg"></div>
-      </div>
-
-      <div class="card">
-        <label class="block" for="ttlInput">缓存刷新间隔</label>
-        <div class="hint" style="margin:-2px 0 10px">
-          客户端多久才能看到 GitHub 上的新发布。主源 <b>每 N 秒最多重建一次</b>（默认 600 秒 = 10 分钟）；单个仓库另有 1 小时缓存。调短会更实时，但 GitHub API 请求也更多。
-        </div>
-        <div class="row nowrap">
-          <input id="ttlInput" type="number" min="30" max="86400" step="30" style="width:110px" placeholder="600" inputmode="numeric">
-          <span style="color:var(--muted);font-size:13px">秒</span>
-          <span class="grow"></span>
-          <button id="ttlSaveBtn">保存</button>
-          <button id="ttlResetBtn" class="ghost">默认</button>
-        </div>
-        <div class="row" style="margin-top:8px;gap:6px">
-          <button class="ghost xs" data-ttl="60">1 分钟</button>
-          <button class="ghost xs" data-ttl="300">5 分钟</button>
-          <button class="ghost xs" data-ttl="600">10 分钟</button>
-          <button class="ghost xs" data-ttl="3600">1 小时</button>
-        </div>
-        <div id="ttlMsg" class="msg"></div>
-      </div>
-
+    <div class="card list-card">
+      <div id="list"><div class="empty">加载中…</div></div>
     </div>
-  </details>
+    <div class="tip">「↑ / ↓」调整在源里的显示顺序，「删除」从配置里移除。「重建源」会绕过缓存立刻重新拉 GitHub，一般不用点。</div>
 
-  <!-- ============ 源地址 ============ -->
-  <details class="group" id="g-connect">
-    <summary>
-      <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
-      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 007.5.5l3-3a5 5 0 00-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 00-7.5-.5l-3 3a5 5 0 007 7l1.7-1.7"/></svg>
-      源地址
-    </summary>
-    <div class="body">
-      <div class="card">
-        <label class="block">源地址</label>
-        <div class="hint" style="margin:-2px 0 10px">把这个地址添加到 SideStore / AltStore 里即可订阅。</div>
-        <div id="srcUrl">—</div>
+    <div class="section-title" style="margin-top:26px">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 007.5.5l3-3a5 5 0 00-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 00-7.5-.5l-3 3a5 5 0 007 7l1.7-1.7"/></svg>
+      外部源
+      <span class="grow"></span>
+      <button id="addFeedBtn" class="soft xs icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>添加外部源
+      </button>
+    </div>
+    <div class="card list-card">
+      <div id="feedList"><div class="empty">没有外部源</div></div>
+    </div>
+    <div class="tip">别人做好的 apps.json 链接，里面所有 App 会原样并进你的源，不做二次解析。</div>
+
+    <div class="section-title" style="margin-top:26px">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 19h16"/></svg>
+      导入 / 导出
+    </div>
+    <div class="card list-card">
+      <div class="row" style="padding:12px 0">
+        <button id="openImportBtn" class="ghost xs icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>批量导入
+        </button>
+        <button id="openExportBtn" class="ghost xs icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><path d="M7 10l5-5 5 5"/><path d="M12 5v12"/></svg>导出当前配置
+        </button>
       </div>
     </div>
-  </details>
+
+    <!-- 保留旧 ID（逻辑仍在用；导入弹窗里的控件） -->
+    <div id="importPane" class="hide">
+      <textarea id="importBox" rows="8" placeholder="altstoreio/AltStore&#10;https://github.com/huami1314/Facet&#10;https://raw.githubusercontent.com/xxx/yyy/main/altsource.json"></textarea>
+      <label class="switch" style="margin-top:6px">
+        <input type="checkbox" id="replaceAll">
+        <span class="sw-text"><span class="sw-title">替换现有配置</span></span>
+      </label>
+      <div id="importMsg" class="msg"></div>
+      <div class="row" style="margin-top:12px">
+        <button id="importBtn">导入</button>
+        <button id="exportBtn" class="ghost">导出到输入框</button>
+        <button id="copyBtn" class="ghost">复制</button>
+      </div>
+      <div class="tip">一行一个，可以混着写：<code>owner/repo</code>、GitHub 地址、外部源 .json 链接，会自动识别成仓库还是外部源。</div>
+    </div>
+
+    <!-- 添加仓库弹窗内容 -->
+    <div id="addRepoPane" class="hide">
+      <input id="addInput" placeholder="owner/repo，或粘贴 GitHub 地址" enterkeyhint="go">
+      <div id="addMsg" class="msg"></div>
+      <div class="row" style="margin-top:14px;justify-content:flex-end">
+        <button id="addBtn">添加仓库</button>
+      </div>
+    </div>
+
+    <!-- 添加外部源弹窗内容 -->
+    <div id="addFeedPane" class="hide">
+      <input id="feedInput" placeholder="https://.../altsource.json" enterkeyhint="go">
+      <div id="feedMsg" class="msg"></div>
+      <div class="row" style="margin-top:14px;justify-content:flex-end">
+        <button id="feedAddBtn">添加外部源</button>
+      </div>
+    </div>
+
+  </section>
+
+  <!-- ================= 分段 2：设置 ================= -->
+  <section class="pane" id="pane-settings" hidden>
+
+    <div class="section-title" style="margin-top:10px">源信息</div>
+    <div class="card">
+      <label class="block" for="nameInput">源名称</label>
+      <div class="row nowrap">
+        <input id="nameInput" class="grow" placeholder="My Apps">
+        <button id="nameSaveBtn">保存</button>
+        <button id="nameResetBtn" class="ghost">默认</button>
+      </div>
+      <div id="nameMsg" class="msg"></div>
+      <div class="hint">显示在 AltStore / SideStore 里的标题。</div>
+    </div>
+
+    <div class="card">
+      <label class="switch" style="padding:0" for="preInput">
+        <input id="preInput" type="checkbox">
+        <span class="sw-text">
+          <span class="sw-title">包含预发布版本</span>
+          <span class="sw-desc">连 prerelease 的 Release 一起列出来（beta / alpha）。改完会重建缓存，稍慢一点。</span>
+        </span>
+      </label>
+    </div>
+
+    <div class="section-title" style="margin-top:22px">缓存与备份</div>
+    <div class="card">
+      <label class="block" for="ttlInput">缓存刷新间隔</label>
+      <div class="row nowrap">
+        <input id="ttlInput" type="number" min="30" max="86400" step="30" style="width:110px" placeholder="600" inputmode="numeric">
+        <span style="color:var(--muted);font-size:13px">秒</span>
+        <span class="grow"></span>
+        <button id="ttlSaveBtn">保存</button>
+        <button id="ttlResetBtn" class="ghost">默认</button>
+      </div>
+      <div id="ttlMsg" class="msg"></div>
+      <div class="hint">主源每 N 秒最多重建一次（默认 600 秒 = 10 分钟）。调短更实时，但 GitHub API 请求更多。</div>
+      <div class="row" style="margin-top:8px;gap:6px">
+        <button class="ghost xs" data-ttl="60">1 分钟</button>
+        <button class="ghost xs" data-ttl="300">5 分钟</button>
+        <button class="ghost xs" data-ttl="600">10 分钟</button>
+        <button class="ghost xs" data-ttl="3600">1 小时</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <label class="switch" style="padding:0" for="backupInput">
+        <input id="backupInput" type="checkbox">
+        <span class="sw-text">
+          <span class="sw-title">备份 IPA 到本地 <span class="chip" style="margin-left:4px">仅 Docker 版</span></span>
+          <span class="sw-desc">有更新时后台把最新版 IPA 存到 <code>数据目录/ipa-backups/&lt;bundleId&gt;/</code>，每个 App 保留最新 <b>3</b> 个版本。下载失败只记日志，不影响源。</span>
+        </span>
+      </label>
+      <div id="backupMsg" class="msg"></div>
+    </div>
+
+    <div class="section-title" style="margin-top:22px">GitHub 访问</div>
+    <div class="card">
+      <label class="block" for="tokenInput">GitHub Token</label>
+      <div class="row nowrap">
+        <input id="tokenInput" type="password" class="grow" placeholder="留空 = 不修改" autocomplete="off">
+        <button id="tokenSaveBtn">保存</button>
+        <button id="tokenClearBtn" class="ghost">清除</button>
+      </div>
+      <div id="tokenMsg" class="msg"></div>
+      <div class="hint">不填会受 GitHub 每小时 <b>60 次</b>匿名限额，仓库多了会拉不全。在 GitHub → Settings → Developer settings → Personal access tokens 生成，勾选 <code>public_repo</code>。</div>
+    </div>
+
+    <div class="card">
+      <label class="block" for="proxyInput">GitHub 镜像加速</label>
+      <div class="row nowrap">
+        <input id="proxyInput" class="grow" placeholder="https://gh-proxy.com/  （留空 = 直连）">
+        <button id="proxySaveBtn">保存</button>
+      </div>
+      <div class="row" style="margin-top:8px;gap:6px">
+        <button class="ghost xs" data-preset="https://gh-proxy.com/">gh-proxy.com</button>
+        <button class="ghost xs" data-preset="https://ghproxy.net/">ghproxy.net</button>
+        <button class="ghost xs" data-preset="https://ghfast.top/">ghfast.top</button>
+        <button id="proxyTestBtn" class="ghost xs">测速</button>
+        <button id="proxyOffBtn" class="ghost xs">关闭镜像</button>
+      </div>
+      <div id="proxyMsg" class="msg"></div>
+      <div class="hint">下载 IPA 和图标会走它；失败自动回退直连。API 请求（api.github.com）不会走镜像，避免把 token 交给第三方。</div>
+    </div>
+
+  </section>
+
+  <!-- ================= 分段 3：备份 ================= -->
+  <section class="pane" id="pane-backups" hidden>
+    <div class="section-title" style="margin-top:10px">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5"/><path d="M3 12c0 1.7 4 3 9 3s9-1.3 9-3"/></svg>
+      已备份的 IPA
+      <span class="cnt" id="backupSummary"></span>
+      <span class="grow"></span>
+      <button id="backupShowBtn" class="ghost xs icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 11-2.6-6.4"/><path d="M21 3v5h-5"/></svg>刷新列表
+      </button>
+    </div>
+    <div class="card" id="backupCard">
+      <div id="backupList"><div class="empty">加载中…</div></div>
+    </div>
+    <div class="tip">每个 App 保留最新 3 个版本，旧的自动清理。备份开关在「设置」里。</div>
+    <div id="backupOffHint" class="card hide" style="padding:14px 16px">
+      <div class="row" style="justify-content:space-between">
+        <span style="font-size:13.5px;color:var(--warn)">备份当前未开启</span>
+        <button id="gotoBackupSetting" class="soft xs">去设置里开启</button>
+      </div>
+    </div>
+
+    <!-- 隐藏的旧显示元素 -->
+    <div id="backupHidden" class="hide"></div>
+  </section>
+
+  <!-- ================= 分段 4：源地址 ================= -->
+  <section class="pane" id="pane-source" hidden>
+    <div class="section-title" style="margin-top:10px">源地址</div>
+    <div class="card">
+      <div id="srcUrl">—</div>
+      <div class="row" style="margin-top:12px">
+        <button id="copySrcBtn" class="soft xs icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>复制地址
+        </button>
+      </div>
+      <div class="hint">把这个地址添加到 SideStore / AltStore 里即可订阅。</div>
+    </div>
+    <div class="card">
+      <div class="hint" style="margin-top:0">支持 <code>?plain=1</code> 纯文本模式（不解析 Markdown 的客户端用）。</div>
+    </div>
+  </section>
 
 </div>
 
 </div><!-- /wrap -->
 
+<div id="sheetMask"><div id="sheet">
+  <div class="sheet-title"><span id="sheetTitle" class="grow"></span><button id="sheetClose" class="sheet-close">取消</button></div>
+  <div id="sheetBody" class="sheet-body"></div>
+</div></div>
+
+<div id="sheetHold" class="hide"></div>
 <div id="toasts"></div>
 <div id="modalMask"><div id="modalBox">
   <p id="modalText"></p>
@@ -889,6 +975,8 @@ $('feedAddBtn').onclick = async () => {
   if (await save('正在合并外部源…')) {
     $('feedMsg').textContent = '';
     $('feedInput').value = '';
+    closeSheet();
+    setSeg('repos', { keepScroll: true });
     toast('已添加外部源', 'ok');
   }
 };
@@ -1013,11 +1101,14 @@ function renderBackup() {
       : '未开启：不会备份 IPA', '');
   }
 }
-$('backupShowBtn').onclick = async () => {
+let backupsLoading = false;
+async function loadBackups() {
   const box = $('backupList');
   const btn = $('backupShowBtn');
-  if (box.style.display !== 'none' && box.innerHTML) { box.style.display = 'none'; box.innerHTML = ''; return; }
-  btn.disabled = true;
+  if (!box) return;
+  if (backupsLoading) return;
+  backupsLoading = true;
+  if (btn) btn.disabled = true;
   try {
     const j = await api('/backups');
     const items = j.items || [];
@@ -1025,9 +1116,13 @@ $('backupShowBtn').onclick = async () => {
     items.forEach((it) => { total += it.size || 0; });
     $('backupSummary').textContent = items.length
       ? `${items.length} 个 App · ${(total / 1048576).toFixed(1)} MB`
-      : '还没有备份';
-    if (!items.length) { box.style.display = 'block'; box.innerHTML = '<div class="empty">还没有备份（开开关后首次有更新才会开始备份）</div>'; return; }
-    box.style.display = 'block';
+      : '';
+    const off = $('backupOffHint');
+    if (off) off.classList.toggle('hide', !!state.backup);
+    if (!items.length) {
+      box.innerHTML = '<div class="empty">还没有备份（打开备份开关后，有更新才会开始备份）</div>';
+      return;
+    }
     box.innerHTML = '';
     items.forEach((it) => {
       const row = document.createElement('div');
@@ -1058,11 +1153,14 @@ $('backupShowBtn').onclick = async () => {
       box.appendChild(row);
     });
   } catch (e) {
+    box.innerHTML = '<div class="empty">读取备份列表失败：' + escapeHtml(e.message) + '</div>';
     toast('读取备份列表失败：' + e.message, 'err', 4000);
   } finally {
-    btn.disabled = false;
+    backupsLoading = false;
+    if (btn) btn.disabled = false;
   }
-};
+}
+$('backupShowBtn').onclick = loadBackups;
 
 $('backupInput').onchange = () => {
   if (!state.backupAvailable) { $('backupInput').checked = false; return; }
@@ -1240,17 +1338,67 @@ $('key').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('loginBtn
 
 $('stale').onclick = () => location.reload();
 
-// 顶部导航：点哪个就展开哪个分组（details 默认收起，点导航要能打开）
-document.querySelectorAll('nav.tabs a').forEach((a) => {
-  a.onclick = (e) => {
-    e.preventDefault();
-    const el = document.querySelector(a.getAttribute('href'));
-    if (!el) return;
-    el.open = true;
-    document.querySelectorAll('nav.tabs a').forEach((x) => x.classList.toggle('on', x === a));
-    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
+// ---------- 分段导航（顶栏内固定，只显示当前分段，不滚动） ----------
+const SEGS = ['repos', 'settings', 'backups', 'source'];
+let currentSeg = 'repos';
+function setSeg(name, opts = {}) {
+  if (!SEGS.includes(name)) name = 'repos';
+  currentSeg = name;
+  SEGS.forEach((s) => {
+    const p = $('pane-' + s);
+    if (p) p.hidden = s !== name;
+  });
+  document.querySelectorAll('#mainNav button').forEach((b) => {
+    b.classList.toggle('on', b.dataset.seg === name);
+  });
+  if (!opts.keepScroll) window.scrollTo({ top: 0, behavior: opts.smooth ? 'smooth' : 'auto' });
+  try { history.replaceState(null, '', name === 'repos' ? location.pathname : '#' + name); } catch {}
+  if (name === 'backups') loadBackups();
+}
+document.querySelectorAll('#mainNav button').forEach((b) => {
+  b.onclick = () => setSeg(b.dataset.seg, { smooth: true });
 });
+window.addEventListener('hashchange', () => { setSeg(location.hash.slice(1) || 'repos'); });
+
+// ---------- 底部弹窗（sheet）：添加仓库 / 添加外部源 / 批量导入 ----------
+let sheetPane = null;
+function openSheet(title, pane) {
+  const body = $('sheetBody');
+  body.innerHTML = '';
+  sheetPane = pane;
+  pane.classList.remove('hide');
+  body.appendChild(pane);
+  $('sheetTitle').textContent = title;
+  $('sheetMask').classList.add('show');
+  const first = pane.querySelector('input,textarea');
+  if (first) setTimeout(() => first.focus(), 60);
+}
+function closeSheet() {
+  $('sheetMask').classList.remove('show');
+  if (sheetPane) {
+    const hold = $('sheetHold');
+    if (hold) hold.appendChild(sheetPane);
+    sheetPane = null;
+  }
+  $('sheetBody').innerHTML = '';
+}
+$('sheetMask').addEventListener('click', (e) => { if (e.target === $('sheetMask')) closeSheet(); });
+$('sheetClose').onclick = closeSheet;
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
+
+$('addRepoBtn').onclick = () => { msg($('addMsg'), '', ''); openSheet('添加仓库', $('addRepoPane')); };
+$('addFeedBtn').onclick = () => { msg($('feedMsg'), '', ''); openSheet('添加外部源', $('addFeedPane')); };
+$('openImportBtn').onclick = () => openSheet('批量导入', $('importPane'));
+$('openExportBtn').onclick = () => {
+  openSheet('导出配置', $('importPane'));
+  $('exportBtn').click();
+};
+$('gotoBackupSetting').onclick = () => setSeg('settings');
+$('copySrcBtn').onclick = async () => {
+  const t = $('srcUrl').textContent || '';
+  try { await navigator.clipboard.writeText(t); toast('已复制源地址', 'ok'); }
+  catch { toast('复制失败，请手动选中复制', 'err'); }
+};
 
 $('addBtn').onclick = async () => {
   const slug = parseRepo($('addInput').value);
@@ -1260,6 +1408,8 @@ $('addBtn').onclick = async () => {
   if (await save('正在添加…')) {
     $('addMsg').textContent = '';
     $('addInput').value = '';
+    closeSheet();
+    setSeg('repos', { keepScroll: true });
     toast('已添加 ' + slug, 'ok');
   }
 };
@@ -1297,7 +1447,9 @@ function showPanel() {
   $('login').classList.add('hide');
   $('panel').classList.remove('hide');
   $('logoutBtn').classList.remove('hide');
+  $('mainNav').classList.remove('hide');
   $('srcUrl').textContent = location.origin + '/';
+  setSeg(location.hash.slice(1) || currentSeg || 'repos', { keepScroll: true });
   render();
   renderFeeds();
   renderProxy();
@@ -1343,7 +1495,7 @@ function renderSummary() {
 
   // 分组标题上的计数
   const cr = $('cntRepos');
-  if (cr) cr.textContent = `${repos} 个仓库${feeds ? ` · ${feeds} 个外部源` : ''}`;
+  if (cr) cr.textContent = `${repos} 个${feeds ? ` + ${feeds} 个外部源` : ''}`;
 }
 
 // 把秒数转成「N 分钟前」这种
@@ -1361,6 +1513,8 @@ function logout() {
   localStorage.removeItem(storeKey);
   $('panel').classList.add('hide');
   $('logoutBtn').classList.add('hide');
+  $('mainNav').classList.add('hide');
+  closeSheet();
   $('login').classList.remove('hide');
   $('key').value = '';
 }
