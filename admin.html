@@ -204,7 +204,7 @@ nav.tabs a.on{background:var(--accent-soft);color:var(--accent)}
 @keyframes fadein{from{opacity:0}to{opacity:1}}
 #modalBox{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;max-width:360px;width:100%;box-shadow:var(--shadow-lg);animation:pop .18s cubic-bezier(.2,.9,.3,1.2)}
 @keyframes pop{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}
-#modalText{font-size:14.5px;line-height:1.65;margin:0 0 18px;color:var(--fg)}
+#modalText{font-size:14.5px;line-height:1.65;margin:0 0 18px;color:var(--fg);white-space:pre-line}
 #modalBox .row{justify-content:flex-end}
 
 /* ---- 按钮转圈 ---- */
@@ -673,6 +673,76 @@ function askConfirm(text, okLabel = '确定') {
   });
 }
 
+
+// 多选一确认框：options = [{ label, value, cls }]，返回被点击的 value（点遮罩 = null）
+// 例：删除仓库时问「只删配置 / 连同备份一起删 / 取消」
+function askChoice(text, options) {
+  return new Promise((resolve) => {
+    const mask = $('modalMask');
+    const box = $('modalBox');
+    const row = box.querySelector('.row');
+    const backup = row.innerHTML;
+    $('modalText').textContent = text;
+    row.innerHTML = '';
+    const btns = options.map((o) => {
+      const b = document.createElement('button');
+      b.className = o.cls || 'ghost';
+      b.textContent = o.label;
+      b.onclick = () => done(o.value);
+      row.appendChild(b);
+      return b;
+    });
+    mask.classList.add('show');
+    const done = (v) => {
+      mask.classList.remove('show');
+      row.innerHTML = backup;
+      mask.onclick = null;
+      resolve(v);
+    };
+    mask.onclick = (e) => { if (e.target === mask) done(null); };
+    setTimeout(() => (btns[btns.length - 1] || row).focus && btns[btns.length - 1].focus(), 30);
+  });
+}
+
+// ---------- 删除前询问：是否把已备份的 IPA 一起删掉 ----------
+// kind 只是用来提示；sourceKey 是 sourceURL：仓库是 https://github.com/<owner>/<repo>，
+// 外部源就是它的 json 地址。
+// 返回 null = 用户取消；返回 { bundles: [...] } = 继续删除，bundles 是需要删的备份 bundleId
+async function askDeleteBackups(kind, sourceKey, confirmText) {
+  let matched = [];
+  try {
+    const j = await api('/backups');
+    matched = (j.items || []).filter((it) => it.sourceURL && it.sourceURL === sourceKey);
+  } catch { /* 拿不到备份列表就当没有备份 */ }
+  if (!matched.length) {
+    return (await askConfirm(confirmText, '删除')) ? { bundles: [] } : null;
+  }
+  const names = matched.map((it) => it.name || it.bundleIdentifier);
+  const preview = names.slice(0, 4).join('、') + (names.length > 4 ? ` 等 ${names.length} 个` : '');
+  const pick = await askChoice(
+    confirmText + '\n\n它还有 ' + matched.length + ' 个已备份的 IPA：' + preview + '。\n要一起删除这些备份吗？',
+    [
+      { label: '取消', value: 'cancel', cls: 'ghost' },
+      { label: '只删配置', value: 'keep', cls: 'ghost' },
+      { label: '连同备份一起删', value: 'purge', cls: 'danger' },
+    ],
+  );
+  if (!pick || pick === 'cancel') return null;
+  if (pick === 'keep') return { bundles: [] };
+  return { bundles: matched.map((it) => it.bundleIdentifier) };
+}
+
+async function deleteBackups(bundles) {
+  if (!bundles || !bundles.length) return;
+  try {
+    const r = await api('/backups/delete', { method: 'POST', body: JSON.stringify({ bundles }) });
+    const n = (r.results || []).filter((x) => x.removed).length;
+    if (n) toast(`已删除 ${n} 个 App 的备份`, 'ok');
+  } catch (e) {
+    toast('删除备份失败：' + e.message, 'err', 4000);
+  }
+}
+
 // 与 Worker 端 parseRepo 等价
 function parseRepo(input) {
   if (!input) return null;
@@ -911,10 +981,15 @@ function render() {
     }, 'ghost arrow'));
 
     ops.appendChild(mk('删除', async () => {
-      if (!(await askConfirm('从源里移除 ' + repo + '？', '删除'))) return;
+      const removedBundles = await askDeleteBackups('from-repo', 'https://github.com/' + repo,
+        '从源里移除 ' + repo + '？');
+      if (!removedBundles) return;              // 取消
       state.watch = state.watch.filter((x) => x !== repo);
       state.exclude = state.exclude.filter((x) => x !== repo);
-      if (await save('正在删除…')) toast('已删除 ' + repo, 'ok');
+      if (await save('正在删除…')) {
+        if (removedBundles.bundles.length) await deleteBackups(removedBundles.bundles);
+        toast('已删除 ' + repo, 'ok');
+      }
     }, 'danger'));
 
     // 第一个不能上移，最后一个不能下移
@@ -956,9 +1031,13 @@ function renderFeeds() {
     b.className = 'danger';
     b.textContent = '移除';
     b.onclick = async () => {
-      if (!(await askConfirm('不再合并这个外部源？', '移除'))) return;
+      const removedBundles = await askDeleteBackups('feed', url, '不再合并这个外部源？');
+      if (!removedBundles) return;              // 取消
       state.feeds = state.feeds.filter((f) => f !== url);
-      if (await save('正在移除外部源…')) toast('已移除外部源', 'ok');
+      if (await save('正在移除外部源…')) {
+        if (removedBundles.bundles.length) await deleteBackups(removedBundles.bundles);
+        toast('已移除外部源', 'ok');
+      }
     };
     ops.appendChild(b);
     row.appendChild(name);

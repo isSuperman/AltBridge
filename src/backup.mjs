@@ -236,6 +236,29 @@ async function backupIpaOnce(env, app, opts = {}) {
 }
 
 /**
+ * 删除某个 App 的备份目录（整个文件夹，含 _meta.json 和所有版本 IPA）。
+ * 返回 { removed: true, files: n } 或 { removed: false }。
+ */
+export function removeBackup(env, bundleId) {
+  if (!isAvailable(env) || !fsUsable()) return { removed: false };
+  const root = backupRoot(env);
+  const dir = path.join(root, safeBundleName(bundleId));
+  // 防御：bundleId 可能来自外部输入，确保删除路径在备份根目录里
+  const rel = path.relative(root, dir);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return { removed: false };
+  let files = 0;
+  try {
+    for (const f of fs.readdirSync(dir)) {
+      if (f.endsWith('.ipa') || f.startsWith('.')) files++;
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+    return { removed: true, files };
+  } catch {
+    return { removed: false };
+  }
+}
+
+/**
  * 列出备份目录里的所有 App（管理页展示用）。
  * 返回 [{ bundleIdentifier, name, versions: [...], size, updatedAt }]
  */

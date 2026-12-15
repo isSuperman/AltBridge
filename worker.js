@@ -5,7 +5,7 @@ import { parseImport } from './src/parse.mjs';
 import { normalizePrefix, benchMirror } from './src/proxy.mjs';
 import { ADMIN_HTML, ADMIN_VERSION } from './src/admin.mjs';
 import { getBackup, setBackup } from './src/watch.mjs';
-import { isAvailable as backupAvailable, backupState, backupIpa, listBackups, backupRoot } from './src/backup.mjs';
+import { isAvailable as backupAvailable, backupState, backupIpa, listBackups, backupRoot, removeBackup } from './src/backup.mjs';
 // worker.js — GitHub Release → AltStore/SideStore 源，跑在 Cloudflare Workers
 // 部署后：
 //   https://<worker>.<sub>.workers.dev/                源索引（apps.json）
@@ -337,6 +337,24 @@ async function build(repos, env, opts = {}) {
   };
 }
 
+// 主源缓存里的「bundleId → sourceURL」映射（给 /backups 用）。
+// 主源有普通和 plain 两种缓存键，再考虑预发布开/关，共 4 个候选；读到一个就行。
+async function appSourceMap(env) {
+  const out = {};
+  if (!env.CACHE) return out;
+  for (const key of ['src:main:', 'src:main:1', 'src:main::plain', 'src:main:1:plain']) {
+    try {
+      const raw = await env.CACHE.get(key, null, { allowExpired: true });
+      if (!raw) continue;
+      const j = JSON.parse(raw);
+      for (const a of (j && j.apps) || []) {
+        if (a && a.bundleIdentifier && a.sourceURL) out[a.bundleIdentifier] = a.sourceURL;
+      }
+    } catch {}
+  }
+  return out;
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -378,7 +396,33 @@ export default {
       if (env.SELF_HOSTED) {
         try { items = listBackups(env); } catch (e) { console.warn('[备份] 列表失败:', String((e && e.message) || e)); }
       }
+      // 每个备份补上「来源」（从主源缓存里按 bundleId 找 sourceURL），
+      // 管理页删除仓库/外部源时要靠它判断该删哪些备份
+      const srcMap = await appSourceMap(env);
+      for (const it of items) it.sourceURL = srcMap[it.bundleIdentifier] || '';
       return new Response(JSON.stringify({ enabled: await getBackup(env), root: env.SELF_HOSTED ? backupRoot(env) : '', items }, null, 2), { headers: cors });
+    }
+
+    // ---------- 删除备份：POST /backups/delete  body={"bundles":["com.x.y", ...]} ----------
+    // 管理页删除仓库或外部源时，如果用户选了「同时删除已备份的 IPA」，就会调这个
+    if (path === 'backups/delete' && request.method === 'POST') {
+      const K = env.ADMIN_KEY;
+      const given = request.headers.get('x-admin-key') || url.searchParams.get('key') || '';
+      if (!K || given !== K) {
+        return new Response(JSON.stringify({ error: '需要 ADMIN_KEY' }), { status: 403, headers: cors });
+      }
+      let body = {};
+      try { body = await request.json(); } catch {}
+      const bundles = Array.isArray(body.bundles) ? body.bundles.map((x) => String(x)).filter(Boolean) : [];
+      const results = [];
+      if (env.SELF_HOSTED) {
+        for (const b of bundles) {
+          const r = removeBackup(env, b);
+          results.push({ bundleIdentifier: b, ...r });
+          if (r.removed) console.log(`[备份] 删除 ${b} 的备份（${r.files} 个文件）`);
+        }
+      }
+      return new Response(JSON.stringify({ ok: true, results }, null, 2), { headers: cors });
     }
 
     // 管理页版本号（前端用它判断自己是不是旧页面）
