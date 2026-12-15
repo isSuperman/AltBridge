@@ -172,6 +172,8 @@ export async function buildApp(repo, opts = {}) {
       bundleIdentifier: meta.bundleIdentifier,
       // 这个版本 IPA 里的显示名（上面 name 会用它）
       name: String(meta.CFBundleDisplayName || meta.CFBundleName || '').trim(),
+      // Release 产物文件名：拿不到上面的名字时，从它清理出 App 名
+      assetName: ipa.name || '',
       version: meta.CFBundleShortVersionString || rel.tag_name || '1.0',
       buildVersion: meta.CFBundleVersion || '1',
       date: rel.published_at || rel.created_at || new Date().toISOString(),
@@ -199,8 +201,10 @@ export async function buildApp(repo, opts = {}) {
   // LiveContainer-Ultimate 仓库里是 LiveContainer）。
   // IPA 名字若带构建后缀（Onsite / Test / Debug…），由 pickAppName 剥掉。
   const ipaName = String(first.name || '').trim();
-  versions.forEach((v) => { delete v.bundleIdentifier; delete v.name; });
-  const name = pickAppName(ipaName, info.name, repo);
+  // Release 产物文件名（没拿到 IPA 内应用名时，从它推）
+  const assetName = String(first.assetName || '').trim();
+  versions.forEach((v) => { delete v.bundleIdentifier; delete v.name; delete v.assetName; });
+  const name = pickAppName(ipaName, assetName, info.name, repo);
 
   // 图标：仓库源码里的 AppIcon（找不到就用 owner 头像）
   // 调用方传了 icon 就直接用，省掉一次探测
