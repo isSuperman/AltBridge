@@ -1,286 +1,504 @@
-<!doctype html><html data-admin-version="__ADMIN_VERSION__"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html data-admin-version="__ADMIN_VERSION__"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta http-equiv="cache-control" content="no-store">
 <meta http-equiv="pragma" content="no-cache">
-<title>源管理</title>
+<meta name="theme-color" content="#2563eb">
+<title>源管理 · AltBridge</title>
 <style>
-:root{color-scheme:light dark;--bg:#fff;--fg:#111;--muted:#6b7280;--line:#e5e7eb;--card:#fafafa;--accent:#1f6feb}
-@media (prefers-color-scheme:dark){:root{--bg:#111;--fg:#eee;--muted:#9aa1ab;--line:#2a2d33;--card:#1a1c20}}
+/* ============================================================
+   AltBridge 管理页 — 内联设计系统（无外部依赖，离线可用）
+   ============================================================ */
+:root{
+  color-scheme:light dark;
+  --bg:#f6f7fb;
+  --bg-grad:radial-gradient(1200px 480px at 50% -120px,#e8efff 0%,transparent 70%);
+  --card:#ffffff;
+  --card-2:#f9fafc;
+  --fg:#141a23;
+  --fg-2:#3c4654;
+  --muted:#7a8494;
+  --line:#e4e8ef;
+  --line-2:#eef1f6;
+  --accent:#2563eb;
+  --accent-2:#1d4ed8;
+  --accent-soft:#eff4ff;
+  --ok:#16a34a;
+  --warn:#d97706;
+  --err:#dc2626;
+  --shadow:0 1px 2px rgba(16,24,40,.04),0 1px 3px rgba(16,24,40,.06);
+  --shadow-lg:0 8px 30px rgba(16,24,40,.12);
+  --r:14px;
+  --r-sm:10px;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#0d1117;
+    --bg-grad:radial-gradient(1200px 480px at 50% -120px,#16233d 0%,transparent 70%);
+    --card:#161b22;
+    --card-2:#1b212a;
+    --fg:#e9eef6;
+    --fg-2:#b8c2cf;
+    --muted:#8b96a6;
+    --line:#2a313c;
+    --line-2:#232a34;
+    --accent:#5b8def;
+    --accent-2:#76a3f5;
+    --accent-soft:#1b2942;
+    --shadow:0 1px 2px rgba(0,0,0,.35);
+    --shadow-lg:0 8px 30px rgba(0,0,0,.45);
+  }
+}
 *{box-sizing:border-box}
-body{font:16px/1.6 -apple-system,system-ui,sans-serif;max-width:640px;margin:0 auto;padding:24px 18px 60px;color:var(--fg);background:var(--bg)}
-h1{font-size:22px;margin:0 0 4px}
-p.sub{color:var(--muted);font-size:14px;margin:0 0 20px}
-.card{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:16px;margin-bottom:14px}
-label{display:block;font-size:13px;color:var(--muted);margin:0 0 6px}
-textarea{font:inherit;font-size:14px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;padding:11px 13px;width:100%;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);resize:vertical;line-height:1.5}
-textarea:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:transparent}
-input{font:inherit;font-size:16px;padding:11px 13px;width:100%;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg)}
-input:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:transparent}
-.row{display:flex;gap:8px;align-items:center}
-button{font:inherit;font-size:15px;padding:10px 16px;border:0;border-radius:10px;background:var(--accent);color:#fff;cursor:pointer;white-space:nowrap}
+html{-webkit-text-size-adjust:100%}
+body{
+  font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  margin:0;color:var(--fg);background:var(--bg);background-image:var(--bg-grad);background-attachment:fixed;
+  -webkit-font-smoothing:antialiased;
+  padding:0 0 80px;
+}
+a{color:var(--accent)}
+.wrap{max-width:680px;margin:0 auto;padding:0 16px}
+
+/* ---- 顶栏 ---- */
+header.top{
+  position:sticky;top:0;z-index:30;
+  backdrop-filter:saturate(160%) blur(12px);-webkit-backdrop-filter:saturate(160%) blur(12px);
+  background:color-mix(in srgb,var(--bg) 78%,transparent);
+  border-bottom:1px solid var(--line-2);
+}
+@media (prefers-color-scheme:dark){header.top{background:rgba(13,17,23,.78)}}
+@media (prefers-color-scheme:light){header.top{background:rgba(246,247,251,.8)}}
+header.top .wrap{display:flex;align-items:center;gap:10px;height:56px}
+.logo{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;color:#fff;flex:0 0 auto;
+  background:linear-gradient(135deg,var(--accent),#7c3aed);box-shadow:0 4px 12px rgba(37,99,235,.35)}
+.logo svg{width:17px;height:17px;display:block}
+header.top .title{font-weight:650;font-size:16px;letter-spacing:.2px}
+header.top .spacer{flex:1}
+header.top .btn-sm{padding:6px 12px;font-size:13px}
+
+/* ---- 标题区 ---- */
+.hero{padding:26px 0 8px}
+.hero h1{font-size:24px;margin:0 0 4px;letter-spacing:-.2px;font-weight:700}
+.hero p{margin:0;color:var(--muted);font-size:14px}
+
+/* ---- 卡片 ---- */
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:18px;margin-bottom:14px;box-shadow:var(--shadow)}
+.card.flush{padding:0;overflow:hidden}
+.card-head{display:flex;align-items:center;gap:8px;padding:14px 18px;border-bottom:1px solid var(--line-2)}
+.card-head h2{font-size:14px;margin:0;font-weight:600;letter-spacing:.1px;color:var(--fg-2);text-transform:none}
+.card-head .ico{width:16px;height:16px;color:var(--muted);flex:0 0 auto}
+.card-head .grow{flex:1}
+.card-body{padding:16px 18px}
+.card-body + .card-body{border-top:1px solid var(--line-2)}
+.sub-card{background:var(--card-2);border:1px solid var(--line-2);border-radius:12px;padding:14px;margin-top:14px}
+.sub-card:first-child{margin-top:0}
+
+/* ---- 表单 ---- */
+label.block{display:block;font-size:13px;font-weight:600;color:var(--fg-2);margin:0 0 8px;letter-spacing:.1px}
+label.lbl{display:block;font-size:12.5px;color:var(--muted);margin:0 0 6px}
+input,textarea{font:inherit;font-size:16px;padding:11px 13px;width:100%;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--card);color:var(--fg);transition:border-color .15s,box-shadow .15s}
+input::placeholder,textarea::placeholder{color:var(--muted);opacity:.75}
+input:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent)}
+textarea{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13.5px;line-height:1.55;resize:vertical;min-height:120px}
+input[type=checkbox]{width:18px;height:18px;min-height:0;padding:0;margin:0;flex:0 0 auto;accent-color:var(--accent);border-radius:5px;cursor:pointer}
+input[type=number]{padding:10px 12px}
+
+/* 开关式 checkbox（用于布尔项） */
+.switch{display:flex;align-items:flex-start;gap:11px;padding:10px 0;cursor:pointer;user-select:none}
+.switch input{appearance:none;-webkit-appearance:none;width:40px;height:24px;border-radius:999px;background:var(--line);position:relative;flex:0 0 auto;cursor:pointer;transition:background .18s;margin:1px 0 0;border:0}
+.switch input::after{content:'';position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .18s}
+.switch input:checked{background:var(--accent)}
+.switch input:checked::after{transform:translateX(16px)}
+.switch input:disabled{opacity:.4;cursor:default}
+.switch .sw-text{flex:1;min-width:0}
+.switch .sw-title{display:block;font-size:14px;font-weight:500;color:var(--fg);line-height:1.5}
+.switch .sw-desc{display:block;font-size:12.5px;color:var(--muted);margin-top:2px;line-height:1.6}
+
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row.nowrap{flex-wrap:nowrap}
+.grow{flex:1;min-width:0}
+
+/* ---- 按钮 ---- */
+button{font:inherit;font-size:14px;font-weight:500;padding:9px 15px;border:1px solid transparent;border-radius:var(--r-sm);background:var(--accent);color:#fff;cursor:pointer;white-space:nowrap;transition:background .15s,box-shadow .15s,border-color .15s,opacity .15s;line-height:1.35}
+button:hover:not(:disabled){background:var(--accent-2)}
+button:active:not(:disabled){transform:translateY(.5px)}
 button:disabled{opacity:.45;cursor:default}
-button.ghost{background:var(--line);color:var(--fg);font-size:13px;padding:6px 10px}
-button.danger{background:transparent;color:#dc2626;border:1px solid #dc2626;font-size:13px;padding:6px 10px}
-.item{padding:12px 0;border-bottom:1px solid var(--line);font-size:14px}
-.item:last-child{border-bottom:0}
-.item{display:flex;align-items:center;gap:10px}
-.item .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
-.item .ops{display:flex;gap:6px;flex-shrink:0}
-.item .ops button{min-width:0;text-align:center}
-/* 排序按钮做窄一点，不占地方 */
-.item .ops button.arrow{padding:6px 9px;font-size:13px;line-height:1}
-.item .ops button.arrow:disabled{opacity:.25}
-.item.feed .ops button{flex:0 0 auto;min-width:0}
-.empty{color:var(--muted);font-size:14px;padding:14px 0;text-align:center}
-.msg{font-size:13.5px;margin-top:10px}
-.msg.err{color:#dc2626}
-.msg.ok{color:#16a34a}
-.hint{font-size:12.5px;color:var(--muted);margin-top:12px;line-height:1.6}
-code{background:var(--line);border-radius:6px;padding:2px 6px;font-size:12.5px;word-break:break-all}
-.hide{display:none}
-input[type=checkbox]{width:18px;height:18px;min-height:0;padding:0;margin:0;flex:0 0 auto;accent-color:var(--accent)}
-/* 分组折叠 */
-details.group{border:1px solid var(--line);border-radius:12px;margin-bottom:14px;background:var(--card);overflow:hidden}
-details.group>summary{list-style:none;cursor:pointer;padding:14px 16px;font-size:15px;font-weight:600;display:flex;align-items:center;gap:8px;user-select:none}
+button.ghost{background:var(--card);border-color:var(--line);color:var(--fg-2)}
+button.ghost:hover:not(:disabled){background:var(--card-2);border-color:var(--line);color:var(--fg)}
+button.soft{background:var(--accent-soft);color:var(--accent);border-color:transparent}
+button.soft:hover:not(:disabled){background:color-mix(in srgb,var(--accent-soft) 70%,var(--accent) 8%)}
+button.danger{background:transparent;color:var(--err);border-color:color-mix(in srgb,var(--err) 35%,transparent);padding:6px 11px;font-size:12.5px}
+button.danger:hover:not(:disabled){background:color-mix(in srgb,var(--err) 9%,transparent)}
+button.xs{padding:5px 10px;font-size:12.5px;border-radius:8px}
+button.arrow{padding:6px 9px;font-size:13px;line-height:1;border-radius:8px}
+button.arrow:disabled{opacity:.25}
+button.icon{display:inline-flex;align-items:center;gap:6px}
+button.icon svg{width:15px;height:15px}
+
+/* ---- 状态条 ---- */
+.banner{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:14px;font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--card)}
+.banner.ok{border-color:color-mix(in srgb,var(--ok) 28%,var(--line));background:color-mix(in srgb,var(--ok) 7%,var(--card))}
+.banner.warn{border-color:color-mix(in srgb,var(--warn) 35%,var(--line));background:color-mix(in srgb,var(--warn) 8%,var(--card))}
+.banner .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);flex:0 0 auto;box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 20%,transparent)}
+.banner.warn .dot{background:var(--warn);box-shadow:0 0 0 3px color-mix(in srgb,var(--warn) 20%,transparent)}
+.banner b{font-weight:600}
+.banner .sep{color:var(--line);}
+
+/* 状态条里的指标 chips */
+.metrics{display:flex;gap:6px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:12px;padding:3px 9px;border-radius:999px;background:var(--card-2);border:1px solid var(--line-2);color:var(--fg-2);white-space:nowrap}
+.chip b{font-weight:600;color:var(--fg)}
+.chip.good{border-color:color-mix(in srgb,var(--ok) 25%,var(--line-2));color:var(--ok)}
+.chip.warn{border-color:color-mix(in srgb,var(--warn) 30%,var(--line-2));color:var(--warn)}
+
+/* ---- 分组折叠 ---- */
+details.group{background:var(--card);border:1px solid var(--line);border-radius:var(--r);margin-bottom:14px;box-shadow:var(--shadow);overflow:hidden}
+details.group>summary{list-style:none;cursor:pointer;padding:15px 18px;font-size:14.5px;font-weight:600;display:flex;align-items:center;gap:9px;user-select:none}
 details.group>summary::-webkit-details-marker{display:none}
-details.group>summary::before{content:'▸';color:var(--muted);font-size:12px;transition:transform .15s}
-details.group[open]>summary::before{transform:rotate(90deg)}
+details.group>summary .chev{width:14px;height:14px;color:var(--muted);transition:transform .18s;flex:0 0 auto}
+details.group[open]>summary .chev{transform:rotate(90deg)}
 details.group>summary .cnt{margin-left:auto;font-size:12px;font-weight:400;color:var(--muted)}
-details.group .body{padding:0 16px 4px}
-details.group .card{border:0;background:transparent;padding:14px 0;margin:0;border-top:1px solid var(--line)}
-details.group .card:first-child{border-top:0}
-/* 顶部快速导航 */
-nav.tabs{display:flex;gap:8px;margin:0 0 16px;flex-wrap:wrap}
-nav.tabs a{font-size:13px;padding:7px 12px;border-radius:999px;border:1px solid var(--line);color:var(--fg);text-decoration:none;background:var(--card)}
-nav.tabs a:hover{border-color:var(--accent);color:var(--accent)}
-/* toast（底部飘出的反馈） */
-#toasts{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;z-index:50;pointer-events:none;width:calc(100% - 36px);max-width:480px}
-.toast{background:#222;color:#fff;font-size:13.5px;padding:10px 14px;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.28);display:flex;align-items:center;gap:8px;animation:tin .18s ease-out}
-@media (prefers-color-scheme:light){.toast{background:#2d3138}}
-.toast.ok{border-left:3px solid #16a34a}
-.toast.err{border-left:3px solid #dc2626}
+details.group>summary .ico{width:17px;height:17px;color:var(--muted);flex:0 0 auto}
+details.group>summary:hover{background:color-mix(in srgb,var(--fg) 3%,transparent)}
+details.group .body{padding:0 18px 4px;border-top:1px solid var(--line-2)}
+details.group .body>.card{border:0;background:transparent;padding:14px 0;margin:0;box-shadow:none;border-radius:0}
+details.group .body>.card+ .card{border-top:1px solid var(--line-2)}
+details.group .body>.card:last-child{padding-bottom:16px}
+
+/* ---- 列表项 ---- */
+.item{display:flex;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line-2);font-size:14px}
+.item:last-child{border-bottom:0}
+.item .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.item .ops{display:flex;gap:5px;flex-shrink:0}
+.item .ops button{min-width:0;text-align:center}
+.empty{color:var(--muted);font-size:13.5px;padding:18px 0;text-align:center}
+
+/* ---- 文案 ---- */
+.msg{font-size:13px;margin-top:10px;line-height:1.6}
+.msg:empty{margin-top:0}
+.msg.err{color:var(--err)}
+.msg.ok{color:var(--ok)}
+.hint{font-size:12.5px;color:var(--muted);margin-top:10px;line-height:1.65}
+.hint code,code{background:var(--line-2);border:1px solid var(--line);border-radius:6px;padding:1px 5px;font-size:12px;word-break:break-word;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--fg-2)}
+.hide{display:none !important}
+
+/* ---- 导航 tabs ---- */
+nav.tabs{display:flex;gap:6px;margin:0 0 14px;padding:4px;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);overflow-x:auto}
+nav.tabs a{flex:1;text-align:center;font-size:13px;font-weight:500;padding:8px 10px;border-radius:9px;color:var(--fg-2);text-decoration:none;white-space:nowrap;transition:background .15s,color .15s}
+nav.tabs a:hover{background:var(--card-2);color:var(--fg)}
+nav.tabs a.on{background:var(--accent-soft);color:var(--accent)}
+
+/* ---- toast ---- */
+#toasts{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;z-index:80;pointer-events:none;width:calc(100% - 36px);max-width:420px}
+.toast{background:#1e293b;color:#fff;font-size:13.5px;padding:11px 15px;border-radius:12px;box-shadow:var(--shadow-lg);display:flex;align-items:center;gap:8px;animation:tin .2s cubic-bezier(.2,.9,.3,1.2)}
+@media (prefers-color-scheme:dark){.toast{background:#2c3646}}
+.toast.ok{border-left:3px solid #22c55e}
+.toast.err{border-left:3px solid #ef4444}
 .toast.info{border-left:3px solid #3b82f6}
-@keyframes tin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
-/* 自定义确认框 */
-#modalMask{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;z-index:60;padding:22px}
-#modalMask.show{display:flex}
-#modalBox{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:18px;max-width:360px;width:100%;box-shadow:0 12px 40px rgba(0,0,0,.3)}
-#modalText{font-size:14.5px;line-height:1.6;margin:0 0 16px}
+@keyframes tin{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
+
+/* ---- 模态框 ---- */
+#modalMask{position:fixed;inset:0;background:rgba(15,23,42,.5);backdrop-filter:blur(3px);display:none;align-items:center;justify-content:center;z-index:70;padding:22px}
+#modalMask.show{display:flex;animation:fadein .15s}
+@keyframes fadein{from{opacity:0}to{opacity:1}}
+#modalBox{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;max-width:360px;width:100%;box-shadow:var(--shadow-lg);animation:pop .18s cubic-bezier(.2,.9,.3,1.2)}
+@keyframes pop{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}
+#modalText{font-size:14.5px;line-height:1.65;margin:0 0 18px;color:var(--fg)}
 #modalBox .row{justify-content:flex-end}
-/* 按钮内联转圈 */
+
+/* ---- 按钮转圈 ---- */
 button .spin{display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sp .7s linear infinite;vertical-align:-2px;margin-right:6px}
 @keyframes sp{to{transform:rotate(360deg)}}
-/* 全局保存中：禁用所有操作按钮，避免连点 */
 body.saving button:not(.allow-while-saving){opacity:.5;pointer-events:none}
-/* 状态条 */
-.banner{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:14px;font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-.banner.ok{border-color:#16a34a33;background:#16a34a0d}
-.banner.warn{border-color:#f59e0b55;background:#f59e0b0d}
-.banner .dot{width:8px;height:8px;border-radius:50%;background:#16a34a;flex:0 0 auto}
-.banner.warn .dot{background:#f59e0b}
-#stale{display:none}
-#stale.show{display:flex}
-</style>
 
-<h1>源管理</h1>
-<div id="stale" class="banner warn" style="cursor:pointer">
+/* ---- 顶部更新提示 ---- */
+#stale{display:none;cursor:pointer}
+#stale.show{display:flex}
+
+/* ---- 登录页 ---- */
+.login-wrap{min-height:calc(100vh - 56px);display:flex;align-items:center;justify-content:center;padding:20px 0}
+#login{max-width:400px;width:100%;box-shadow:var(--shadow-lg);padding:26px 24px}
+#login h1{font-size:20px;margin:0 0 4px}
+#login .lede{color:var(--muted);font-size:13.5px;margin:0 0 18px}
+#login button{width:100%;padding:11px}
+
+/* 源地址框 */
+#srcUrl{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;word-break:break-all;background:var(--card-2);border:1px solid var(--line-2);border-radius:10px;padding:12px 14px;color:var(--fg-2)}
+
+/* 备份列表 */
+.bk-item{padding:12px 0;border-bottom:1px solid var(--line-2)}
+.bk-item:last-child{border-bottom:0}
+.bk-title{font-weight:600;font-size:13.5px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.bk-title .bid{color:var(--muted);font-size:12px;font-weight:400;font-family:ui-monospace,Menlo,monospace}
+.bk-files{font-size:12px;color:var(--muted);margin-top:5px;line-height:1.8;display:flex;flex-wrap:wrap;gap:4px 12px}
+.bk-files span{white-space:nowrap}
+.bk-files .sz{opacity:.7}
+
+@media (max-width:420px){
+  .hero h1{font-size:21px}
+  .card{padding:15px}
+  .card-head,.card-body,details.group .body{padding-left:14px;padding-right:14px}
+  details.group>summary{padding:14px}
+}
+
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <span class="logo" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 19h16"/></svg>
+    </span>
+    <span class="title">AltBridge</span>
+    <span class="spacer"></span>
+    <button id="logoutBtn" class="ghost btn-sm hide" title="退出登录">退出</button>
+  </div>
+</header>
+
+<div class="wrap">
+
+<div id="stale" class="banner warn" style="margin-top:14px">
   <span class="dot"></span>服务端已更新，点这里刷新页面加载新版本
 </div>
-<p class="sub">管理这个源包含哪些 GitHub 仓库</p>
 
 <!-- 登录 -->
-<div id="login" class="card">
-  <label for="key">管理密钥</label>
-  <input id="key" type="password" placeholder="ADMIN_KEY" autocomplete="current-password">
-  <div class="row" style="margin-top:12px">
-    <button id="loginBtn">登录</button>
+<div id="login" class="login-wrap">
+  <div class="card" id="loginCard">
+    <h1>源管理</h1>
+    <p class="lede">输入管理密钥登录，管理这个 AltStore / SideStore 应用源。</p>
+    <label class="lbl" for="key">管理密钥</label>
+    <input id="key" type="password" placeholder="ADMIN_KEY" autocomplete="current-password" enterkeyhint="go">
+    <div class="row" style="margin-top:14px">
+      <button id="loginBtn">登录</button>
+    </div>
+    <div id="loginMsg" class="msg"></div>
+    <div class="hint" style="margin-top:14px">密钥只存在本机浏览器里，不会显示在地址栏。</div>
   </div>
-  <div id="loginMsg" class="msg"></div>
-  <div class="hint">密钥只存在本机浏览器里，不会显示在地址栏。</div>
 </div>
 
 <!-- 管理 -->
-<div id="panel" class="hide">
+<div id="panel" class="hide" style="padding-top:20px">
+
+  <div class="hero">
+    <h1>源管理</h1>
+    <p>管理这个源包含的仓库、外部源与显示设置</p>
+  </div>
+
   <div id="summary" class="banner"></div>
 
   <nav class="tabs">
-    <a href="#g-repos">仓库</a>
+    <a href="#g-repos" class="on">仓库</a>
     <a href="#g-settings">源设置</a>
     <a href="#g-connect">源地址</a>
   </nav>
 
+  <!-- ============ 仓库 ============ -->
   <details class="group" id="g-repos" open>
-    <summary>仓库 <span class="cnt" id="cntRepos"></span></summary>
+    <summary>
+      <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></svg>
+      仓库
+      <span class="cnt" id="cntRepos"></span>
+    </summary>
+    <div class="body">
+
+      <div class="card">
+        <label class="block" for="addInput">添加仓库</label>
+        <div class="row nowrap">
+          <input id="addInput" class="grow" placeholder="owner/repo，或粘贴 GitHub 地址" enterkeyhint="go">
+          <button id="addBtn" class="icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            添加
+          </button>
+        </div>
+        <div id="addMsg" class="msg"></div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:6px">
+          <span class="block" style="margin:0">当前仓库 <span class="chip" style="margin-left:4px"><b id="count">0</b></span></span>
+          <span class="row" style="gap:6px">
+            <button id="refreshSrcBtn" class="ghost xs icon" title="绕过缓存，立刻重新构建源">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 11-2.6-6.4"/><path d="M21 3v5h-5"/></svg>
+              重建源
+            </button>
+            <button id="reloadBtn" class="ghost xs icon" title="重新读取管理页的数据">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 11-2.6-6.4"/><path d="M21 3v5h-5"/></svg>
+              重新加载
+            </button>
+          </span>
+        </div>
+        <div id="status" class="msg"></div>
+        <div id="list"><div class="empty">加载中…</div></div>
+        <div class="hint">
+          「↑ / ↓」调整在源里的显示顺序；「删除」会从配置里移除这个仓库。修改后自动保存，客户端下拉刷新即可看到。<br>
+          「重建源」是绕过缓存立刻重新拉 GitHub（一般不用点，缓存过期会自动重建）。
+        </div>
+      </div>
+
+      <div class="card">
+        <label class="block">外部源</label>
+        <div class="hint" style="margin:-2px 0 10px">
+          直接填写别人做好的 apps.json 链接，里面所有 App 会原样并进你的源，不做二次解析。
+        </div>
+        <div class="row nowrap">
+          <input id="feedInput" class="grow" placeholder="https://.../altsource.json" enterkeyhint="go">
+          <button id="feedAddBtn">添加</button>
+        </div>
+        <div id="feedMsg" class="msg"></div>
+        <div id="feedList" style="margin-top:6px"></div>
+      </div>
+
+      <div class="card">
+        <label class="block" for="importBox">批量导入 / 导出</label>
+        <div class="hint" style="margin:-2px 0 10px">
+          一行一个，可以混着写：<code>owner/repo</code>、GitHub 地址、外部源 .json 链接。会按内容自动识别成仓库还是外部源。
+        </div>
+        <textarea id="importBox" rows="6" placeholder="altstoreio/AltStore&#10;https://github.com/huami1314/Facet&#10;https://raw.githubusercontent.com/xxx/yyy/main/altsource.json"></textarea>
+        <div class="row" style="margin-top:10px">
+          <button id="importBtn">导入</button>
+          <button id="exportBtn" class="ghost">导出当前配置</button>
+          <button id="copyBtn" class="ghost">复制</button>
+        </div>
+        <label class="switch" style="margin-top:6px">
+          <input type="checkbox" id="replaceAll">
+          <span class="sw-text"><span class="sw-title">替换现有配置</span></span>
+        </label>
+        <div id="importMsg" class="msg"></div>
+      </div>
+
+    </div>
+  </details>
+
+  <!-- ============ 源设置 ============ -->
+  <details class="group" id="g-settings">
+    <summary>
+      <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33h0a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51h0a1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v0a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+      源设置
+      <span class="cnt">名称 · 预发布 · Token · 刷新间隔 · 镜像</span>
+    </summary>
+    <div class="body">
+
+      <div class="card">
+        <label class="block">GitHub 镜像加速</label>
+        <div class="hint" style="margin:-2px 0 10px">
+          填一个代理前缀（如 <code>https://gh-proxy.com/</code>），下载 IPA 和图标会走它。只在所选镜像可用时生效，失败会自动回退直连。
+          <br>API 请求（api.github.com）<b>不会</b>走镜像，避免把 token 交给第三方。
+        </div>
+        <input id="proxyInput" placeholder="https://gh-proxy.com/  （留空 = 直连）">
+        <div class="row" style="margin-top:10px">
+          <button id="proxySaveBtn">保存</button>
+          <button id="proxyTestBtn" class="ghost">测速</button>
+          <button id="proxyOffBtn" class="ghost">关闭镜像</button>
+        </div>
+        <div class="row" style="margin-top:8px;gap:6px">
+          <button class="ghost xs" data-preset="https://gh-proxy.com/">gh-proxy.com</button>
+          <button class="ghost xs" data-preset="https://ghproxy.net/">ghproxy.net</button>
+          <button class="ghost xs" data-preset="https://ghfast.top/">ghfast.top</button>
+        </div>
+        <div id="proxyMsg" class="msg"></div>
+      </div>
+
+      <div class="card">
+        <label class="block" for="nameInput">源名称</label>
+        <div class="hint" style="margin:-2px 0 10px">显示在 AltStore / SideStore 里的源名称。</div>
+        <div class="row nowrap">
+          <input id="nameInput" class="grow" placeholder="My Apps">
+          <button id="nameSaveBtn">保存</button>
+          <button id="nameResetBtn" class="ghost">恢复默认</button>
+        </div>
+
+        <div class="sub-card">
+          <label class="switch" style="padding:0" for="preInput">
+            <input id="preInput" type="checkbox">
+            <span class="sw-text">
+              <span class="sw-title">包含预发布版本</span>
+              <span class="sw-desc">勾选后会连 prerelease 的 Release 一起列出来（beta / alpha）；改完需要重建缓存，会稍慢一点。</span>
+            </span>
+          </label>
+        </div>
+
+        <div class="sub-card">
+          <label class="switch" style="padding:0" for="backupInput">
+            <input id="backupInput" type="checkbox">
+            <span class="sw-text">
+              <span class="sw-title">备份 IPA 到本地 <span class="chip" style="margin-left:4px">仅 Docker 版</span></span>
+              <span class="sw-desc">每次有更新会在后台把最新版 IPA 下载到 <code>数据目录/ipa-backups/&lt;bundleId&gt;/</code>，每个 App 只保留最新 <b>3</b> 个版本；下载失败只记日志，不影响源。</span>
+            </span>
+          </label>
+          <div id="backupMsg" class="msg"></div>
+          <div class="row" style="margin-top:8px">
+            <button id="backupShowBtn" class="ghost xs icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5"/><path d="M3 12c0 1.7 4 3 9 3s9-1.3 9-3"/></svg>
+              查看已备份
+            </button>
+            <span id="backupSummary" style="font-size:12.5px;color:var(--muted)"></span>
+          </div>
+          <div id="backupList" style="margin-top:8px"></div>
+        </div>
+
+        <div id="nameMsg" class="msg"></div>
+      </div>
+
+      <div class="card">
+        <label class="block" for="tokenInput">GitHub Token</label>
+        <div class="hint" style="margin:-2px 0 10px">
+          不填会受 GitHub 每小时 <b>60 次</b>匿名限额，仓库多了会拉不全。在 GitHub → Settings → Developer settings → Personal access tokens 生成，勾选 <code>public_repo</code> 即可。
+        </div>
+        <div class="row nowrap">
+          <input id="tokenInput" type="password" class="grow" placeholder="留空 = 不修改" autocomplete="off">
+          <button id="tokenSaveBtn">保存</button>
+          <button id="tokenClearBtn" class="ghost">清除</button>
+        </div>
+        <div id="tokenMsg" class="msg"></div>
+      </div>
+
+      <div class="card">
+        <label class="block" for="ttlInput">缓存刷新间隔</label>
+        <div class="hint" style="margin:-2px 0 10px">
+          客户端多久才能看到 GitHub 上的新发布。主源 <b>每 N 秒最多重建一次</b>（默认 600 秒 = 10 分钟）；单个仓库另有 1 小时缓存。调短会更实时，但 GitHub API 请求也更多。
+        </div>
+        <div class="row nowrap">
+          <input id="ttlInput" type="number" min="30" max="86400" step="30" style="width:110px" placeholder="600" inputmode="numeric">
+          <span style="color:var(--muted);font-size:13px">秒</span>
+          <span class="grow"></span>
+          <button id="ttlSaveBtn">保存</button>
+          <button id="ttlResetBtn" class="ghost">默认</button>
+        </div>
+        <div class="row" style="margin-top:8px;gap:6px">
+          <button class="ghost xs" data-ttl="60">1 分钟</button>
+          <button class="ghost xs" data-ttl="300">5 分钟</button>
+          <button class="ghost xs" data-ttl="600">10 分钟</button>
+          <button class="ghost xs" data-ttl="3600">1 小时</button>
+        </div>
+        <div id="ttlMsg" class="msg"></div>
+      </div>
+
+    </div>
+  </details>
+
+  <!-- ============ 源地址 ============ -->
+  <details class="group" id="g-connect">
+    <summary>
+      <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 007.5.5l3-3a5 5 0 00-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 00-7.5-.5l-3 3a5 5 0 007 7l1.7-1.7"/></svg>
+      源地址
+    </summary>
     <div class="body">
       <div class="card">
-        <label>添加仓库</label>
-    <input id="addInput" placeholder="owner/repo，或粘贴 GitHub 地址">
-    <div class="row" style="margin-top:10px">
-      <button id="addBtn">添加</button>
-      <button id="logoutBtn" class="ghost">退出登录</button>
-    </div>
-    <div id="addMsg" class="msg"></div>
-  </div>
-
-  <div class="card">
-    <div class="row" style="justify-content:space-between;margin-bottom:6px">
-      <label style="margin:0">当前仓库（<span id="count">0</span>）</label>
-      <button id="refreshSrcBtn" class="ghost" title="绕过缓存，立刻重新构建源">重建源</button>
-      <button id="reloadBtn" class="ghost" title="重新读取管理页的数据">重新加载</button>
-    </div>
-    <div id="status" class="msg"></div>
-    <div id="list"><div class="empty">加载中…</div></div>
-    <div class="hint">
-      「↑ / ↓」调整在源里的显示顺序；「删除」会从配置里移除这个仓库。<br>
-      修改后自动保存，客户端下拉刷新即可看到。<br>
-      「重建源」是绕过缓存立刻重新拉 GitHub（一般不用点，缓存过期会自动重建）。
-    </div>
-  </div>
-
-  <div class="card">
-    <label>外部源</label>
-    <div class="hint" style="margin:0 0 10px">
-      直接填写别人做好的 apps.json 链接，里面所有 App 会原样并进你的源，不做二次解析。
-    </div>
-    <input id="feedInput" placeholder="https://.../altsource.json">
-    <div class="row" style="margin-top:10px">
-      <button id="feedAddBtn">添加外部源</button>
-    </div>
-    <div id="feedMsg" class="msg"></div>
-    <div id="feedList" style="margin-top:10px"></div>
-  </div>
-
-  <div class="card">
-    <label>批量导入 / 导出</label>
-    <div class="hint" style="margin:0 0 10px">
-      一行一个，可以混着写：<code>owner/repo</code>、GitHub 地址、外部源 .json 链接。
-      会按内容自动识别成仓库还是外部源。
-    </div>
-    <textarea id="importBox" rows="6" placeholder="altstoreio/AltStore&#10;https://github.com/huami1314/Facet&#10;https://raw.githubusercontent.com/xxx/yyy/main/altsource.json"></textarea>
-    <div class="row" style="margin-top:10px;flex-wrap:wrap">
-      <button id="importBtn">导入</button>
-      <button id="exportBtn" class="ghost">导出当前配置</button>
-      <button id="copyBtn" class="ghost">复制</button>
-    </div>
-    <div class="row" style="margin-top:8px">
-      <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);margin:0">
-        <input type="checkbox" id="replaceAll" style="width:auto;margin:0">
-        替换现有配置（清空后导入）
-      </label>
-    </div>
-    <div id="importMsg" class="msg"></div>
-  </div>
+        <label class="block">源地址</label>
+        <div class="hint" style="margin:-2px 0 10px">把这个地址添加到 SideStore / AltStore 里即可订阅。</div>
+        <div id="srcUrl">—</div>
+      </div>
     </div>
   </details>
 
-  <details class="group" id="g-settings">
-    <summary>源设置 <span class="cnt">名称 · 预发布 · Token · 刷新间隔 · 镜像</span></summary>
-    <div class="body">
-  <div class="card">
-    <label>GitHub 镜像加速</label>
-    <div class="hint" style="margin:0 0 10px">
-      填一个代理前缀（如 <code>https://gh-proxy.com/</code>），下载 IPA 和图标会走它。
-      只在所选镜像可用时生效，失败会自动回退直连。
-      <br>API 请求（api.github.com）<b>不会</b>走镜像，避免把 token 交给第三方。
-    </div>
-    <input id="proxyInput" placeholder="https://gh-proxy.com/  （留空 = 直连）">
-    <div class="row" style="margin-top:10px;flex-wrap:wrap">
-      <button id="proxySaveBtn">保存</button>
-      <button id="proxyTestBtn" class="ghost">测速</button>
-      <button id="proxyOffBtn" class="ghost">关闭镜像</button>
-    </div>
-    <div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px">
-      <button class="ghost" data-preset="https://gh-proxy.com/">gh-proxy.com</button>
-      <button class="ghost" data-preset="https://ghproxy.net/">ghproxy.net</button>
-      <button class="ghost" data-preset="https://ghfast.top/">ghfast.top</button>
-    </div>
-    <div id="proxyMsg" class="msg"></div>
-  </div>
-
-  <div class="card">
-    <label>名称与预发布</label>
-    <div class="hint" style="margin:0 0 10px">显示在 AltStore / SideStore 里的源名称。</div>
-    <div class="row" style="align-items:center;flex-wrap:wrap">
-      <input id="nameInput" placeholder="My Apps" style="flex:1;min-width:140px">
-      <button id="nameSaveBtn">保存</button>
-      <button id="nameResetBtn" class="ghost">恢复默认</button>
-    </div>
-    <div style="margin-top:12px;display:flex;align-items:center;gap:8px">
-      <input id="preInput" type="checkbox" style="width:auto;margin:0">
-      <label for="preInput" style="margin:0;font-weight:400">包含预发布版本（beta / alpha）</label>
-    </div>
-    <div class="hint" style="margin:6px 0 0">
-      勾选后会连 prerelease 的 Release 一起列出来；改完需要重建缓存，会稍慢一点。
-    </div>
-
-    <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--line)">
-      <div style="display:flex;align-items:center;gap:8px">
-        <input id="backupInput" type="checkbox" style="width:auto;margin:0">
-        <label for="backupInput" style="margin:0;font-weight:400">备份 IPA 到本地（仅 Docker 版）</label>
-      </div>
-      <div class="hint" style="margin:6px 0 0">
-        开启后，每次有更新会在后台把最新版 IPA 下载到 <code>数据目录/ipa-backups/&lt;bundleId&gt;/</code>，
-        每个 App 只保留最新 <b>3</b> 个版本；旧版本自动清理。下载失败只记日志，不影响源。
-      </div>
-      <div id="backupMsg" class="msg"></div>
-      <div class="row" style="margin-top:8px">
-        <button id="backupShowBtn" class="ghost">查看已备份</button>
-        <span id="backupSummary" style="font-size:12.5px;color:var(--muted)"></span>
-      </div>
-      <div id="backupList" style="margin-top:8px"></div>
-    </div>
-    <div id="nameMsg" class="msg"></div>
-
-    <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--line)">
-      <label style="margin-bottom:4px">GitHub Token</label>
-      <div class="hint" style="margin:0 0 8px">
-        不填会受 GitHub 每小时 <b>60 次</b>匿名限额，仓库多了会拉不全。
-        在 GitHub → Settings → Developer settings → Personal access tokens 生成，
-        勾选 <code>public_repo</code> 即可。
-      </div>
-      <div class="row" style="align-items:center;flex-wrap:wrap">
-        <input id="tokenInput" type="password" placeholder="留空 = 不修改" style="flex:1;min-width:160px" autocomplete="off">
-        <button id="tokenSaveBtn">保存</button>
-        <button id="tokenClearBtn" class="ghost">清除</button>
-      </div>
-      <div id="tokenMsg" class="msg"></div>
-    </div>
-  </div>
-
-  <div class="card">
-    <label>缓存刷新间隔</label>
-    <div class="hint" style="margin:0 0 10px">
-      客户端多久才能看到 GitHub 上的新发布。<br>
-      主源 <b>每 N 秒最多重建一次</b>（默认 600 秒 = 10 分钟）；单个仓库另有 1 小时缓存。
-      调短会更实时，但 GitHub API 请求也更多。
-    </div>
-    <div class="row" style="align-items:center;flex-wrap:wrap">
-      <input id="ttlInput" type="number" min="30" max="86400" step="30" style="width:120px" placeholder="600">
-      <span style="color:var(--muted);font-size:13px">秒</span>
-      <button id="ttlSaveBtn" style="margin-left:auto">保存</button>
-      <button id="ttlResetBtn" class="ghost">默认</button>
-    </div>
-    <div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px">
-      <button class="ghost" data-ttl="60">1 分钟</button>
-      <button class="ghost" data-ttl="300">5 分钟</button>
-      <button class="ghost" data-ttl="600">10 分钟</button>
-      <button class="ghost" data-ttl="3600">1 小时</button>
-    </div>
-    <div id="ttlMsg" class="msg"></div>
-  </div>
-
-    </div>
-  </details>
-
-  <details class="group" id="g-connect">
-    <summary>源地址</summary>
-    <div class="body">
-  <div class="card">
-    <label>源地址</label>
-    <div id="srcUrl" style="font-size:13px;word-break:break-all;color:var(--muted)">—</div>
-  </div>
-    </div>
-  </details>
 </div>
+
+</div><!-- /wrap -->
 
 <div id="toasts"></div>
 <div id="modalMask"><div id="modalBox">
@@ -813,20 +1031,30 @@ $('backupShowBtn').onclick = async () => {
     box.innerHTML = '';
     items.forEach((it) => {
       const row = document.createElement('div');
-      row.className = 'item';
-      row.style.display = 'block';
+      row.className = 'bk-item';
       const title = document.createElement('div');
-      title.style.cssText = 'font-weight:500;font-size:13.5px;word-break:break-all';
-      title.textContent = (it.name || it.bundleIdentifier) + ' ';
+      title.className = 'bk-title';
+      const nm = document.createElement('span');
+      nm.textContent = it.name || it.bundleIdentifier;
       const id = document.createElement('span');
-      id.style.cssText = 'color:var(--muted);font-size:12px;font-weight:400';
+      id.className = 'bid';
       id.textContent = it.bundleIdentifier;
-      title.appendChild(id);
+      title.appendChild(nm); title.appendChild(id);
       row.appendChild(title);
-      const sub = document.createElement('div');
-      sub.style.cssText = 'font-size:12px;color:var(--muted);margin-top:4px;line-height:1.7';
-      sub.innerHTML = (it.versions || []).map((v) => escapeHtml(v.file) + ' <span style="opacity:.7">' + (v.size ? ((v.size / 1048576).toFixed(1) + ' MB') : '') + '</span>').join('<br>');
-      row.appendChild(sub);
+      const files = document.createElement('div');
+      files.className = 'bk-files';
+      (it.versions || []).forEach((v) => {
+        const sp = document.createElement('span');
+        sp.textContent = v.file + ' ';
+        if (v.size) {
+          const sz = document.createElement('span');
+          sz.className = 'sz';
+          sz.textContent = (v.size / 1048576).toFixed(1) + ' MB';
+          sp.appendChild(sz);
+        }
+        files.appendChild(sp);
+      });
+      row.appendChild(files);
       box.appendChild(row);
     });
   } catch (e) {
@@ -1019,6 +1247,7 @@ document.querySelectorAll('nav.tabs a').forEach((a) => {
     const el = document.querySelector(a.getAttribute('href'));
     if (!el) return;
     el.open = true;
+    document.querySelectorAll('nav.tabs a').forEach((x) => x.classList.toggle('on', x === a));
     el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 });
@@ -1067,6 +1296,7 @@ $('logoutBtn').onclick = logout;
 function showPanel() {
   $('login').classList.add('hide');
   $('panel').classList.remove('hide');
+  $('logoutBtn').classList.remove('hide');
   $('srcUrl').textContent = location.origin + '/';
   render();
   renderFeeds();
@@ -1091,25 +1321,25 @@ function renderSummary() {
   if (feeds && !repos) warns.push('只有外部源');
 
   const bits = [];
-  bits.push(`<span><b>${total}</b> 个 App</span>`);
-  bits.push(`<span>${repos} 仓库${feeds ? ` + ${feeds} 外部源` : ''}</span>`);
-  if (state.name) bits.push(`<span>名称：${escapeHtml(state.name)}</span>`);
+  bits.push(`<span class="chip good"><b>${total}</b> 个 App</span>`);
+  bits.push(`<span class="chip"><b>${repos}</b> 仓库${feeds ? ` + ${feeds} 外部源` : ''}</span>`);
+  if (state.name) bits.push(`<span class="chip">名称：<b>${escapeHtml(state.name)}</b></span>`);
   // 缓存新鲜度：fresh/expired/missing
   const c = state.cache || {};
   if (c.state === 'fresh') {
     const age = c.ageSeconds != null ? fmtAge(c.ageSeconds) : '';
-    bits.push(`<span>缓存新鲜${age ? '（' + age + '前构建）' : ''}</span>`);
+    bits.push(`<span class="chip good">缓存新鲜${age ? ' · ' + age + '前构建' : ''}</span>`);
   } else if (c.state === 'expired') {
-    bits.push(`<span style="color:#b45309">缓存已过期，正在后台重建…</span>`);
+    bits.push(`<span class="chip warn">缓存已过期，正在后台重建…</span>`);
   } else if (c.state === 'missing') {
-    bits.push(`<span style="color:#b45309">还没有缓存</span>`);
+    bits.push(`<span class="chip warn">还没有缓存</span>`);
   }
-  bits.push(`<span>${state.proxy ? '镜像：' + escapeHtml(state.proxy) : '直连'}</span>`);
+  bits.push(`<span class="chip">${state.proxy ? '镜像：' + escapeHtml(state.proxy) : '直连'}</span>`);
 
   const cls = warns.length ? 'warn' : 'ok';
   el.className = 'banner ' + cls;
-  el.innerHTML = `<span class="dot"></span>${bits.join('')}` +
-    (warns.length ? `<span style="color:#b45309">！${warns.join('；')}</span>` : '');
+  el.innerHTML = `<span class="dot"></span><span class="metrics">${bits.join('')}</span>` +
+    (warns.length ? `<span style="color:var(--warn);font-size:12.5px">！${warns.join('；')}</span>` : '');
 
   // 分组标题上的计数
   const cr = $('cntRepos');
@@ -1130,6 +1360,7 @@ function escapeHtml(x) {
 function logout() {
   localStorage.removeItem(storeKey);
   $('panel').classList.add('hide');
+  $('logoutBtn').classList.add('hide');
   $('login').classList.remove('hide');
   $('key').value = '';
 }
