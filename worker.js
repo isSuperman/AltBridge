@@ -5,7 +5,7 @@ import { parseImport } from './src/parse.mjs';
 import { normalizePrefix, benchMirror } from './src/proxy.mjs';
 import { ADMIN_HTML, ADMIN_VERSION } from './src/admin.mjs';
 import { getBackup, setBackup } from './src/watch.mjs';
-import { isAvailable as backupAvailable, backupState, backupIpa, listBackups, backupRoot, removeBackup } from './src/backup.mjs';
+import { isAvailable as backupAvailable, backupState, backupIpa, listBackups, backupRoot, removeBackup, removeBackupFile, readBackupFile } from './src/backup.mjs';
 // worker.js — GitHub Release → AltStore/SideStore 源，跑在 Cloudflare Workers
 // 部署后：
 //   https://<worker>.<sub>.workers.dev/                源索引（apps.json）
@@ -413,6 +413,53 @@ export default {
       const srcMap = await appSourceMap(env);
       for (const it of items) it.sourceURL = srcMap[it.bundleIdentifier] || '';
       return new Response(JSON.stringify({ enabled: await getBackup(env), root: env.SELF_HOSTED ? backupRoot(env) : '', items }, null, 2), { headers: cors });
+    }
+
+    // ---------- 下载单个备份文件：GET /backup-file?bundle=<bundleId>&file=<file>.ipa ----------
+    // 管理页「备份」列表里点下载用的。要带 X-Admin-Key 头（管理页 fetch 后转 blob 触发下载，
+    // 密钥不出现在地址栏）。
+    if (path === 'backup-file' && request.method === 'GET') {
+      const K = env.ADMIN_KEY;
+      const given = request.headers.get('x-admin-key') || url.searchParams.get('key') || '';
+      if (!K || given !== K) {
+        return new Response(JSON.stringify({ error: '需要 ADMIN_KEY' }), { status: 403, headers: cors });
+      }
+      const bundle = url.searchParams.get('bundle') || '';
+      const file = url.searchParams.get('file') || '';
+      if (!bundle || !file || file.includes('/') || file.includes('\\') || file.startsWith('.')) {
+        return new Response(JSON.stringify({ error: '参数不对' }), { status: 400, headers: cors });
+      }
+      if (!env.SELF_HOSTED) return new Response('Not Found', { status: 404 });
+      const data = readBackupFile(env, bundle, file);
+      if (!data) return new Response('Not Found', { status: 404 });
+      return new Response(data, {
+        headers: {
+          'content-type': 'application/octet-stream',
+          'content-length': String(data.length),
+          'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(file)}`,
+          'cache-control': 'no-store',
+          'access-control-allow-origin': '*',
+        },
+      });
+    }
+
+    // ---------- 删除单个备份文件：POST /backups/delete-file  body={"bundle":"...","file":"..."} ----------
+    if (path === 'backups/delete-file' && request.method === 'POST') {
+      const K = env.ADMIN_KEY;
+      const given = request.headers.get('x-admin-key') || url.searchParams.get('key') || '';
+      if (!K || given !== K) {
+        return new Response(JSON.stringify({ error: '需要 ADMIN_KEY' }), { status: 403, headers: cors });
+      }
+      let body = {};
+      try { body = await request.json(); } catch {}
+      const bundle = String(body.bundle || '');
+      const file = String(body.file || '');
+      let result = { removed: false };
+      if (env.SELF_HOSTED && bundle && file) {
+        result = removeBackupFile(env, bundle, file);
+        if (result.removed) console.log(`[备份] 删除 ${bundle}/${file}`);
+      }
+      return new Response(JSON.stringify({ ok: true, ...result }, null, 2), { headers: cors });
     }
 
     // ---------- 删除备份：POST /backups/delete  body={"bundles":["com.x.y", ...]} ----------

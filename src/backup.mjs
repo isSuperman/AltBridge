@@ -247,6 +247,51 @@ async function backupIpaOnce(env, app, opts = {}) {
   }
 }
 
+/** 单个备份文件的绝对路径（防穿越）。不存在/非法返回 null */
+export function backupFilePath(env, bundleId, file) {
+  if (!isAvailable(env) || !fsUsable()) return null;
+  const name = String(file || '');
+  if (!name || name.includes('/') || name.includes('\\') || name.startsWith('.') || !/\.ipa$/i.test(name)) return null;
+  const dir = path.join(backupRoot(env), safeBundleName(bundleId));
+  const p = path.join(dir, path.basename(name));
+  // 确认还在备份目录里且文件存在
+  try {
+    const st = fs.statSync(p);
+    if (!st.isFile()) return null;
+    return p;
+  } catch { return null; }
+}
+
+/** 读单个备份文件（下载用），读不到返回 null */
+export function readBackupFile(env, bundleId, file) {
+  const p = backupFilePath(env, bundleId, file);
+  if (!p) return null;
+  try { return fs.readFileSync(p); } catch { return null; }
+}
+
+/** 删除单个备份文件（同时从 _meta.json 里移除记录）。返回 { removed, remaining } */
+export function removeBackupFile(env, bundleId, file) {
+  const p = backupFilePath(env, bundleId, file);
+  if (!p) return { removed: false };
+  const dir = path.dirname(p);
+  const name = path.basename(p);
+  try {
+    fs.unlinkSync(p);
+  } catch { return { removed: false }; }
+  // 更新 meta
+  try {
+    const meta = readMeta(dir);
+    meta.files = (meta.files || []).filter((f) => f && f.file !== name);
+    writeMeta(dir, meta);
+  } catch {}
+  // 这个 App 一个 ipa 都不剩了：把目录也删掉（别留空文件夹）
+  try {
+    const left = fs.readdirSync(dir).filter((f) => f.endsWith('.ipa'));
+    if (!left.length) fs.rmSync(dir, { recursive: true, force: true });
+  } catch {}
+  return { removed: true };
+}
+
 /**
  * 删除某个 App 的备份目录（整个文件夹，含 _meta.json 和所有版本 IPA）。
  * 返回 { removed: true, files: n } 或 { removed: false }。

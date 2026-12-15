@@ -226,6 +226,19 @@ body.saving button:not(.allow-while-saving){opacity:.5;pointer-events:none}
 /* 源地址框 */
 #srcUrl{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;word-break:break-all;background:var(--card-2);border:1px solid var(--line-2);border-radius:10px;padding:12px 14px;color:var(--fg-2)}
 
+/* 备份列表（可展开历史版本） */
+.bk-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.bk-head .bk-title{flex:1;min-width:0}
+.bk-meta{font-size:12px;color:var(--muted);white-space:nowrap}
+.bk-versions{margin-top:10px;border-top:1px solid var(--line-2)}
+.bk-ver{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line-2)}
+.bk-ver:last-child{border-bottom:0;padding-bottom:2px}
+.bk-ver-info{flex:1;min-width:0}
+.bk-ver-name{font-size:13.5px;font-weight:600}
+.bk-ver-name .chip{font-size:11px;padding:1px 7px}
+.bk-ver-ops{display:flex;gap:5px;flex:0 0 auto}
+.bk-ver-ops button{padding:5px 9px;font-size:12px}
+.bk-files{font-size:11.5px;color:var(--muted);margin-top:3px;line-height:1.6;word-break:break-all}
 /* 备份列表 */
 .bk-item{padding:12px 0;border-bottom:1px solid var(--line-2)}
 .bk-item:last-child{border-bottom:0}
@@ -1180,6 +1193,30 @@ function renderBackup() {
       : '未开启：不会备份 IPA', '');
   }
 }
+function fmtBytes(n) {
+  if (!n) return '0 B';
+  if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+  return Math.round(n / 1024) + ' KB';
+}
+
+// 下载一个备份文件：带 X-Admin-Key 头取回（密钥不进地址栏），转 blob 后触发下载
+async function downloadBackup(bundle, file) {
+  try {
+    const key = localStorage.getItem(storeKey) || '';
+    const r = await fetch('/backup-file?bundle=' + encodeURIComponent(bundle) + '&file=' + encodeURIComponent(file), { headers: { 'x-admin-key': key } });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const blob = await r.blob();
+    const a = document.createElement('a');
+    const url = URL.createObjectURL(blob);
+    a.href = url; a.download = file;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    toast('开始下载 ' + file, 'ok');
+  } catch (e) {
+    toast('下载失败：' + e.message, 'err', 4000);
+  }
+}
+
 let backupsLoading = false;
 async function loadBackups() {
   const box = $('backupList');
@@ -1206,6 +1243,8 @@ async function loadBackups() {
     items.forEach((it) => {
       const row = document.createElement('div');
       row.className = 'bk-item';
+      const head = document.createElement('div');
+      head.className = 'bk-head';
       const title = document.createElement('div');
       title.className = 'bk-title';
       const nm = document.createElement('span');
@@ -1214,21 +1253,73 @@ async function loadBackups() {
       id.className = 'bid';
       id.textContent = it.bundleIdentifier;
       title.appendChild(nm); title.appendChild(id);
-      row.appendChild(title);
-      const files = document.createElement('div');
-      files.className = 'bk-files';
-      (it.versions || []).forEach((v) => {
-        const sp = document.createElement('span');
-        sp.textContent = v.file + ' ';
-        if (v.size) {
-          const sz = document.createElement('span');
-          sz.className = 'sz';
-          sz.textContent = (v.size / 1048576).toFixed(1) + ' MB';
-          sp.appendChild(sz);
-        }
-        files.appendChild(sp);
+      head.appendChild(title);
+      const meta = document.createElement('div');
+      meta.className = 'bk-meta';
+      const vs = it.versions || [];
+      meta.textContent = `${vs.length} 个版本 · ${fmtBytes(it.size || 0)}`;
+      head.appendChild(meta);
+      // 展开/收起历史版本
+      const toggle = document.createElement('button');
+      toggle.className = 'ghost xs';
+      toggle.textContent = '展开';
+      head.appendChild(toggle);
+      row.appendChild(head);
+
+      const list = document.createElement('div');
+      list.className = 'bk-versions';
+      list.hidden = true;
+      vs.forEach((v, i) => {
+        const line = document.createElement('div');
+        line.className = 'bk-ver';
+        const info = document.createElement('div');
+        info.className = 'bk-ver-info';
+        const nmEl = document.createElement('div');
+        nmEl.className = 'bk-ver-name';
+        nmEl.textContent = (v.version || v.file) + (v.buildVersion ? ` (${v.buildVersion})` : '');
+        const badge = document.createElement('span');
+        badge.className = 'chip';
+        badge.style.marginLeft = '6px';
+        badge.textContent = i === 0 ? '最新' : '历史';
+        nmEl.appendChild(badge);
+        info.appendChild(nmEl);
+        const sub = document.createElement('div');
+        sub.className = 'bk-files';
+        const parts = [v.file];
+        if (v.size) parts.push(fmtBytes(v.size));
+        if (v.savedAt) parts.push(new Date(v.savedAt).toLocaleString());
+        if (v.sha256) parts.push('sha256 ' + String(v.sha256).slice(0, 12) + '…');
+        sub.textContent = parts.join(' · ');
+        info.appendChild(sub);
+        line.appendChild(info);
+
+        const ops = document.createElement('div');
+        ops.className = 'bk-ver-ops';
+        const dl = document.createElement('button');
+        dl.className = 'ghost xs';
+        dl.textContent = '下载';
+        dl.onclick = () => downloadBackup(it.bundleIdentifier, v.file);
+        const del = document.createElement('button');
+        del.className = 'danger';
+        del.textContent = '删除';
+        del.onclick = async () => {
+          const ok = await askConfirm(`删除 ${it.name || it.bundleIdentifier} 的备份 ${v.file}？`, '删除');
+          if (!ok) return;
+          try {
+            const r = await api('/backups/delete-file', { method: 'POST', body: JSON.stringify({ bundle: it.bundleIdentifier, file: v.file }) });
+            if (r.removed) { toast('已删除 ' + v.file, 'ok'); loadBackups(); }
+            else toast('删除失败', 'err');
+          } catch (e) { toast('删除失败：' + e.message, 'err', 4000); }
+        };
+        ops.appendChild(dl); ops.appendChild(del);
+        line.appendChild(ops);
+        list.appendChild(line);
       });
-      row.appendChild(files);
+      row.appendChild(list);
+      toggle.onclick = () => {
+        list.hidden = !list.hidden;
+        toggle.textContent = list.hidden ? '展开' : '收起';
+      };
       box.appendChild(row);
     });
   } catch (e) {

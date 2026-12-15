@@ -257,6 +257,9 @@ GET  /backups                                  已备份的 IPA 列表（需 X-A
 - **Cloudflare Worker 版**：没有本地磁盘 → `isAvailable()` 返回 false，开关显示「仅 Docker 版可用」，后端跳过。
 - 打开开关时如果主源缓存里已有 App，会立刻补备份一遍（不需要等下一次更新）。
 - 接口：`GET /backups`（需 `X-Admin-Key`）返回 `{enabled, root, items:[{bundleIdentifier,name,versions,size,updatedAt}]}`。
+- 管理页「备份」列表里每个 App 可展开看所有历史版本，每个版本可 **下载**
+  （`GET /backup-file?bundle=<bundleId>&file=<file>.ipa`，需 `X-Admin-Key`；管理页用 fetch 转 blob 下载）
+  或 **删除单个版本**（`POST /backups/delete-file` body `{bundle,file}`，同时更新 `_meta.json`；删完最后一个文件会把空目录一起删掉）。
 
 ## sha256
 
