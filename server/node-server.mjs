@@ -20,6 +20,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { createFileKV } from './kv.mjs';
+import { fetchMirrorList, getMirrorHealth, probeMirror, pickProbeBatch, bestMirror, decideAutoSwitch, MIRROR_HEALTH_KEY, PROBE_BATCH, LIST_TTL_MS } from '../src/mirrors.mjs';
+import { normalizePrefix } from '../src/proxy.mjs';
+import { getProxy, setProxy, getAutoProxy } from '../src/watch.mjs';
 import worker from './worker-entry.mjs';
 
 const PORT = Number(process.env.PORT) || 8080;
@@ -147,6 +150,7 @@ server.headersTimeout = 60_000;
 server.listen(PORT, '0.0.0.0', () => {
   startPrefetch();
   startSweep();
+  startMirrors();
 
   console.log(`AltBridge 已启动`);
   console.log(`  地址     http://0.0.0.0:${PORT}/`);
@@ -244,6 +248,110 @@ function startSweep() {
   };
   setTimeout(run, 30 * 1000); // 启动后 30 秒先清一次
   setInterval(run, SWEEP_INTERVAL);
+}
+
+// ---------- 镜像列表抓取 / 轮换测速 / 自动选最快镜像 ----------
+//
+// 三件事都是「低频」的：
+//   1. 抓列表：每 12 小时最多一次（2 个请求：mirror-speeds.json + mirror-lifecycle.json）
+//   2. 轮换测速：每 10 分钟测 3 个「最久没测」的镜像（每 3 分钟 1 个 Range 请求）
+//   3. 自动模式：每轮测完，如果开着 autoProxy，选出 ms 最低的镜像，必要时切换 config:proxy
+//
+// 只在 Node/Docker 版跑（Cloudflare Worker 没有常驻进程）。
+const MIRROR_TICK_MS = 10 * 60 * 1000;   // 每 10 分钟一次 tick
+const MIRROR_START_DELAY_MS = 45 * 1000; // 启动后等一会儿再开始（别和预热抢）
+let mirrorTicking = false;
+
+// 挑一个「测速目标」：主源缓存里某个 app 的版本下载地址（需要 url + size）。
+// 读 src:main:* 的缓存（可能过期），取第一个有 downloadURL/size 的。
+async function pickProbeTarget() {
+  const keys = ['src:main:', 'src:main:1', 'src:main::plain', 'src:main:1:plain'];
+  for (const k of keys) {
+    try {
+      const raw = await CACHE.get(k, null, { allowExpired: true });
+      if (!raw) continue;
+      const j = JSON.parse(raw);
+      for (const a of (j && j.apps) || []) {
+        const v = a && Array.isArray(a.versions) ? a.versions[0] : null;
+        if (v && v.downloadURL && v.size > 131072) return { url: v.downloadURL, size: v.size };
+      }
+    } catch {}
+  }
+  return null;
+}
+
+async function mirrorTick() {
+  if (mirrorTicking) return;
+  mirrorTicking = true;
+  try {
+    // 1) 列表（带节流：12h 内不会重新抓）
+    let list = null;
+    try {
+      list = await fetchMirrorList(env);
+      if (list && list.error) console.warn('[镜像] 抓取列表失败（沿用旧列表）:', list.error);
+    } catch (e) {
+      console.warn('[镜像] 抓取列表异常:', e?.message || e);
+    }
+    if (!list || !list.mirrors || !list.mirrors.length) return;
+
+    // 2) 轮换测速：最久没测的 N 个
+    const health = await getMirrorHealth(env);
+    const batch = pickProbeBatch(list.mirrors, health, PROBE_BATCH);
+    const target = await pickProbeTarget();
+    if (target && batch.length) {
+      let changed = false;
+      for (const m of batch) {
+        const r = await probeMirror(m.base, target);
+        health[m.key] = { ok: r.ok, ms: r.ms, checkedAt: Date.now(), ...(r.error ? { error: r.error } : {}) };
+        changed = true;
+        console.log(`[镜像] 测速 ${m.key}: ${r.ok ? r.ms + 'ms' : '失败 ' + r.error}`);
+      }
+      if (changed) {
+        try { await CACHE.put(MIRROR_HEALTH_KEY, JSON.stringify(health)); } catch {}
+      }
+    }
+
+    // 3) 自动模式
+    if (await getAutoProxy(env)) {
+      const cur = normalizePrefix(await getProxy(env));
+      const best = bestMirror(list.mirrors, health);
+      const next = decideAutoSwitch({ currentPrefix: cur, best, healthByKey: health, normalizePrefix });
+      if (next && next !== cur) {
+        console.log(`[镜像] 自动切换: ${cur || '（直连）'} → ${next}`);
+        await setProxy(env, next);
+        await clearSourceCachesForProxy();
+      }
+    }
+  } catch (e) {
+    console.error('[镜像] tick 异常:', e?.stack || e?.message || e);
+  } finally {
+    mirrorTicking = false;
+  }
+}
+
+// 切换镜像后清掉源缓存（和 /config 里 proxyChanged 的清理一致）
+async function clearSourceCachesForProxy() {
+  try {
+    const all = await CACHE.list({ limit: 1000 });
+    const del = [];
+    for (const k of all.keys) {
+      const n = k.name;
+      if (n.startsWith('repo:') || n.startsWith('feed:') || n.startsWith('src:')) del.push(n);
+    }
+    for (const n of del) { try { await CACHE.delete(n); } catch {} }
+    console.log(`[镜像] 已清理 ${del.length} 个缓存键`);
+  } catch (e) {
+    console.warn('[镜像] 清缓存失败:', e?.message || e);
+  }
+}
+
+let mirrorTimer = null;
+function startMirrors() {
+  if (mirrorTimer) return;
+  setTimeout(() => {
+    mirrorTick();
+    mirrorTimer = setInterval(mirrorTick, MIRROR_TICK_MS);
+  }, MIRROR_START_DELAY_MS);
 }
 
 // ---------- 优雅退出：等后台缓存写完 ----------

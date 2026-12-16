@@ -226,6 +226,14 @@ body.saving button:not(.allow-while-saving){opacity:.5;pointer-events:none}
 /* 源地址框 */
 #srcUrl{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;word-break:break-all;background:var(--card-2);border:1px solid var(--line-2);border-radius:10px;padding:12px 14px;color:var(--fg-2)}
 
+/* 镜像列表（弹层） */
+.mir-row{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line-2)}
+.mir-row:last-child{border-bottom:0}
+.mir-row.cur .mir-name{color:var(--accent)}
+.mir-main{flex:1;min-width:0}
+.mir-name{font-size:13.5px;font-weight:600;word-break:break-all}
+.mir-sub{font-size:11.5px;color:var(--muted);margin-top:2px;line-height:1.5}
+.mir-right{flex:0 0 auto;font-size:12px;color:var(--accent)}
 /* 备份列表（可展开历史版本） */
 .bk-item{padding:0;border-bottom:1px solid var(--line-2)}
 .bk-item:last-child{border-bottom:0}
@@ -534,14 +542,31 @@ nav.seg button.on{background:var(--accent-soft);color:var(--accent);font-weight:
         <button id="proxySaveBtn">保存</button>
       </div>
       <div class="row" style="margin-top:8px;gap:6px">
-        <button class="ghost xs" data-preset="https://gh-proxy.com/">gh-proxy.com</button>
-        <button class="ghost xs" data-preset="https://ghproxy.net/">ghproxy.net</button>
-        <button class="ghost xs" data-preset="https://ghfast.top/">ghfast.top</button>
+        <button id="mirrorPickBtn" class="soft xs">从列表选择</button>
         <button id="proxyTestBtn" class="ghost xs">测速</button>
         <button id="proxyOffBtn" class="ghost xs">关闭镜像</button>
       </div>
       <div id="proxyMsg" class="msg"></div>
+
+      <div class="sub-card" style="margin-top:14px">
+        <label class="switch" style="padding:0" for="autoProxyInput">
+          <input id="autoProxyInput" type="checkbox">
+          <span class="sw-text">
+            <span class="sw-title">自动选择最快的镜像</span>
+            <span class="sw-desc">后台每 10 分钟轮换测速几个镜像（每次 3 个，低频），自动切到最快的那个。切换后会清缓存重建源。</span>
+          </span>
+        </label>
+        <div id="autoProxyMsg" class="msg"></div>
+        <div id="mirrorInfo" class="hint" style="margin-top:6px"></div>
+      </div>
+
       <div class="hint">下载 IPA 和图标会走它；失败自动回退直连。API 请求（api.github.com）不会走镜像，避免把 token 交给第三方。</div>
+    </div>
+
+    <!-- 镜像列表弹层的 pane（由 sheet 承担显示） -->
+    <div id="mirrorPane" class="hide">
+      <div class="hint" style="margin:0 0 8px">列表来自 git.hiwiki.org（每 12 小时抓一次）。状态列是我们自己测的。</div>
+      <div id="mirrorList"></div>
     </div>
 
   </section>
@@ -631,7 +656,7 @@ nav.seg button.on{background:var(--accent-soft);color:var(--accent);font-weight:
 })();
 const $ = (id) => document.getElementById(id);
 const storeKey = 'gh-source-admin-key';
-let state = { watch: [], exclude: [], feeds: [], proxy: '', ttl: 600, name: '', prerelease: false, backup: false, backupAvailable: false, token: {}, defaults: {}, cache: null };
+let state = { watch: [], exclude: [], feeds: [], proxy: '', ttl: 600, name: '', prerelease: false, backup: false, autoProxy: false, backupAvailable: false, token: {}, defaults: {}, cache: null };
 // 记住页面加载时的服务端版本；之后每次响应对比，不一致就提示刷新
 let pageVersion = null;
 
@@ -828,6 +853,7 @@ async function load(quiet) {
     state.name = j.name || '';
     state.prerelease = !!j.prerelease;
     state.backup = !!j.backup;
+    state.autoProxy = !!j.autoProxy;
     state.backupAvailable = !!j.backupAvailable;
     state.token = j.token || {};
     state.defaults = j.defaults || {};
@@ -857,7 +883,7 @@ async function save(note) {
   try {
     const j = await api('/config', {
       method: 'POST',
-      body: JSON.stringify({ watch: state.watch, exclude: state.exclude, feeds: state.feeds, proxy: state.proxy, ttl: state.ttl, name: state.name, prerelease: state.prerelease, backup: state.backup }),
+      body: JSON.stringify({ watch: state.watch, exclude: state.exclude, feeds: state.feeds, proxy: state.proxy, ttl: state.ttl, name: state.name, prerelease: state.prerelease, backup: state.backup, autoProxy: state.autoProxy }),
     });
     checkVersion(j);
     state.watch = j.watch;
@@ -868,6 +894,7 @@ async function save(note) {
     state.name = j.name || '';
     state.prerelease = !!j.prerelease;
     state.backup = !!j.backup;
+    state.autoProxy = !!j.autoProxy;
     state.backupAvailable = !!j.backupAvailable;
     state.token = j.token || {};
     state.defaults = j.defaults || {};
@@ -1157,7 +1184,95 @@ function renderProxy() {
   if (!el) return;
   el.value = state.proxy || '';
   msg($('proxyMsg'), state.proxy ? '当前：' + state.proxy : '当前：直连（未使用镜像）', state.proxy ? 'ok' : '');
+  if ($('autoProxyInput')) $('autoProxyInput').checked = !!state.autoProxy;
+  msg($('autoProxyMsg'), state.autoProxy ? '已开启：后台会轮换测速并自动切到最快镜像' : '', '');
+  renderMirrorInfo();
 }
+
+let mirrorCache = null;   // /mirrors 响应（弹层打开时用）
+function renderMirrorInfo() {
+  const el = $('mirrorInfo');
+  if (!el) return;
+  if (!mirrorCache) { el.textContent = ''; return; }
+  const n = (mirrorCache.mirrors || []).length;
+  const t = mirrorCache.fetchedAt ? new Date(mirrorCache.fetchedAt).toLocaleString() : '—';
+  el.textContent = `镜像列表：${n} 个 · 抓取于 ${t}`;
+}
+
+async function loadMirrors(force) {
+  try {
+    mirrorCache = await api('/mirrors' + (force ? '?refresh=1' : ''));
+    renderMirrorInfo();
+    return mirrorCache;
+  } catch (e) {
+    toast('读取镜像列表失败：' + e.message, 'err', 4000);
+    return null;
+  }
+}
+
+function fmtMs(ms) {
+  if (ms == null) return '—';
+  return ms >= 1000 ? (ms / 1000).toFixed(1) + ' s' : ms + ' ms';
+}
+
+// 镜像列表弹层：按「我们的测速 ms」升序排（没测过的排后），点击一项直接应用
+async function openMirrorSheet() {
+  openSheet('选择镜像', $('mirrorPane'));
+  const box = $('mirrorList');
+  box.innerHTML = '<div class="empty">加载中…</div>';
+  const d = await loadMirrors(true);
+  if (!d) { box.innerHTML = '<div class="empty">加载失败</div>'; return; }
+  const cur = (state.proxy || '').replace(/\/+$/, '').replace(/^https?:\/\//, '');
+  const list = (d.mirrors || []).filter((m) => !m.retired);
+  const score = (m) => (m.health && m.health.ok ? m.health.ms : (m.health ? 1e9 : 5e8));
+  list.sort((a, b) => score(a) - score(b));
+  box.innerHTML = '';
+  list.forEach((m) => {
+    const row = document.createElement('div');
+    row.className = 'mir-row' + (m.key === cur ? ' cur' : '');
+    const main = document.createElement('div');
+    main.className = 'mir-main';
+    const nm = document.createElement('div');
+    nm.className = 'mir-name';
+    nm.textContent = m.key;
+    main.appendChild(nm);
+    const sub = document.createElement('div');
+    sub.className = 'mir-sub';
+    const h = m.health;
+    const bits = [];
+    bits.push(m.network || '未知网络');
+    if (m.offlineSince) bits.push('可能已下线（' + m.offlineSince + ' 起）');
+    if (h) bits.push(h.ok ? '我们测 ' + fmtMs(h.ms) : '我们测：连不上');
+    else bits.push('未测');
+    if (m.latency != null) bits.push('上游延迟 ' + fmtMs(m.latency));
+    sub.textContent = bits.join(' · ');
+    main.appendChild(sub);
+    row.appendChild(main);
+    const right = document.createElement('div');
+    right.className = 'mir-right';
+    if (m.key === cur) right.textContent = '当前';
+    else {
+      const b = document.createElement('button');
+      b.className = 'ghost xs';
+      b.textContent = '使用';
+      b.onclick = async () => { closeSheet(); await applyProxy(m.base); };
+      right.appendChild(b);
+    }
+    row.appendChild(right);
+    box.appendChild(row);
+  });
+}
+
+$('mirrorPickBtn').onclick = openMirrorSheet;
+$('autoProxyInput').onchange = () => {
+  state.autoProxy = $('autoProxyInput').checked;
+  save('正在保存镜像设置…').then((ok) => {
+    if (ok) {
+      toast(state.autoProxy ? '已开启自动选择镜像' : '已关闭自动选择镜像', 'ok');
+      if (state.autoProxy) loadMirrors();
+    }
+  });
+};
 
 function renderName() {
   const d = state.defaults || {};

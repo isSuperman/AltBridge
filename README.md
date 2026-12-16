@@ -299,6 +299,24 @@ Release 正文是作者随手写的 Markdown，AltStore / SideStore 里经常显
 
 用于 `versionDescription`、`localizedDescription`（以及 `?plain=1` 的纯文本模式）。
 
+## 镜像列表 + 自动选择最快的镜像（Docker 版）
+
+数据来自 [git.hiwiki.org 的「选择镜像源」](https://git.hiwiki.org/zh-CN/mirrors) 的公开数据：
+`/data/mirror-speeds.json`（镜像清单 + 上游测速）和 `/data/mirror-lifecycle.json`（下线状态）。
+注意：**必须带浏览器 UA + Referer**，否则 Cloudflare 返回加密的响应体（实测直接 curl 拿到的是乱码）。
+
+- **抓列表**：每 12 小时最多一次（2 个请求），存 KV `mirrors:list`；失败保留旧列表。
+- **轮换测速**：后台每 10 分钟测 `PROBE_BATCH=3` 个「最久没测」的镜像
+  （Range 取某个 IPA 尾部 128KB，9s 超时），结果存 KV `mirrors:health`（`{ok,ms,checkedAt}`）。
+  66 个镜像大约 3.7 小时轮一遍，非常轻。
+- **自动选择**：管理页「设置 → GitHub 镜像加速 → 自动选择最快的镜像」开关（`config:autoProxy`）。
+  每轮测完，在「最近 24h 测过且 ok」的镜像里选 ms 最低的；当前镜像为空/不可用/明显更慢（>50%）才切，
+  切换后清掉 `src:`/`repo:`/`feed:` 缓存。
+- **管理页**：「从列表选择」→ 底部弹层列出 66 个镜像（域名 · 网络 · 我们的测速 · 上游延迟），按我们的
+  ms 排序，点「使用」即可切换；勾选自动选择后由系统按测速结果自动切。
+- 接口：`GET /mirrors`（需 `X-Admin-Key`，`?refresh=1` 强制重新抓列表）。
+- 模块：`src/mirrors.mjs`；定时任务在 `server/node-server.mjs` 的 `startMirrors()`。
+
 ## 缓存策略
 
 写了三件配合起来的事，保证客户端几乎永远不用等：

@@ -14,6 +14,7 @@ const DEFAULTS = {
   prerelease: false,     // 是否包含预发布版本
   proxy: '',             // GitHub 镜像前缀（空 = 直连）
   backup: false,         // 是否把 IPA 备份到本地磁盘（仅 Docker/Node 版有效）
+  autoProxy: false,      // 自动选择最快的 GitHub 镜像
   watch: [],             // 初始仓库列表
 };
 // 允许范围：太短会疯狂打 GitHub API，太长客户端永远看不到更新
@@ -37,6 +38,8 @@ const PRERELEASE_KEY = 'config:prerelease';
 const TOKEN_KEY = 'config:token';
 // 是否备份 IPA（'1' = 开）。只有 Docker/Node 版有本地磁盘，Worker 版忽略
 const BACKUP_KEY = 'config:backup';
+// 自动选择最快的镜像（'1' = 开）。开着时定时测速会按结果切换 config:proxy
+const AUTO_PROXY_KEY = 'config:autoProxy';
 
 async function getWatch(env) {
   if (env.CACHE) {
@@ -194,6 +197,22 @@ async function getTokenStatus(env) {
   };
 }
 
+async function getAutoProxy(env) {
+  if (env.CACHE) {
+    try {
+      const v = await env.CACHE.get(AUTO_PROXY_KEY);
+      if (v !== null) return v === '1';
+    } catch {}
+  }
+  return DEFAULTS.autoProxy;
+}
+
+async function setAutoProxy(env, on) {
+  if (!env.CACHE) throw new Error('没有绑定 KV，无法运行时修改');
+  await env.CACHE.put(AUTO_PROXY_KEY, on ? '1' : '0');
+  return !!on;
+}
+
 async function getBackup(env) {
   if (env.CACHE) {
     try {
@@ -216,4 +235,5 @@ export {
   getTtl, setTtl, getName, setName, getPrerelease, setPrerelease,
   getToken, setToken, getTokenStatus,
   getBackup, setBackup,
+  getAutoProxy, setAutoProxy,
 };

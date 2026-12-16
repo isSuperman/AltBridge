@@ -4,7 +4,8 @@ import { fetchFeed, mergeFeeds } from './src/feeds.mjs';
 import { parseImport } from './src/parse.mjs';
 import { normalizePrefix, benchMirror } from './src/proxy.mjs';
 import { ADMIN_HTML, ADMIN_VERSION } from './src/admin.mjs';
-import { getBackup, setBackup } from './src/watch.mjs';
+import { getBackup, setBackup, getAutoProxy, setAutoProxy } from './src/watch.mjs';
+import { fetchMirrorList, getMirrorHealth } from './src/mirrors.mjs';
 import { isAvailable as backupAvailable, backupState, backupIpa, listBackups, backupRoot, removeBackup, removeBackupFile, readBackupFile } from './src/backup.mjs';
 // worker.js — GitHub Release → AltStore/SideStore 源，跑在 Cloudflare Workers
 // 部署后：
@@ -549,6 +550,34 @@ export default {
       return new Response(JSON.stringify({ prefix, target, ...res }, null, 2), { headers: cors });
     }
 
+    // ---------- 镜像列表 + 测速健康状态：/mirrors?key=K ----------
+    // 管理页「GitHub 镜像加速」的列表弹层用：列表来自 git.hiwiki.org（定时抓，12h 节流），
+    // health 是我们自己轮换测速的结果（KV mirrors:health）。
+    if (path === 'mirrors') {
+      const K = env.ADMIN_KEY;
+      const given = request.headers.get('x-admin-key') || url.searchParams.get('key') || '';
+      if (!K || given !== K) {
+        return new Response(JSON.stringify({ error: '需要 ADMIN_KEY' }), { status: 403, headers: cors });
+      }
+      let list = { fetchedAt: 0, mirrors: [] };
+      let health = {};
+      try { list = await fetchMirrorList(env, { force: url.searchParams.get('refresh') === '1' }); } catch (e) { console.warn('[镜像] 列表失败:', String((e && e.message) || e)); }
+      try { health = await getMirrorHealth(env); } catch {}
+      const mirrors = (list.mirrors || []).map((m) => ({
+        key: m.key, base: m.base, network: m.network || '', status: m.status || '',
+        latency: m.latency ?? null, speed: m.speed ?? null,
+        offlineSince: m.offlineSince || '', retired: !!m.retired,
+        health: health[m.key] || null,
+      }));
+      return new Response(JSON.stringify({
+        fetchedAt: list.fetchedAt || 0,
+        upstreamUpdatedAt: list.upstreamUpdatedAt || '',
+        autoProxy: await getAutoProxy(env),
+        current: normalizePrefix(await getProxy(env)),
+        mirrors,
+      }, null, 2), { headers: cors });
+    }
+
     // ---------- 运行时配置：/config?key=<ADMIN_KEY> 增删改列表 ----------
     // GET  /config?key=K                                   查看当前列表
     // GET  /config?key=K&op=add|del|exclude|unexclude|set&repo=owner/repo[,...]
@@ -569,6 +598,7 @@ export default {
       let sourceName = await getName(env);
       let prerelease = await getPrerelease(env);
       let backupOn = await getBackup(env);
+      let autoProxy = await getAutoProxy(env);
       let backupChanged = false;
       // 保存前先记下旧值，用于「只删真正变化的缓存」
       const oldWatch = [...watch];
@@ -601,6 +631,10 @@ export default {
         // 是否包含预发布
         if (typeof body.prerelease === 'boolean') {
           prerelease = await setPrerelease(env, body.prerelease);
+        }
+        // 自动选择最快的镜像
+        if (typeof body.autoProxy === 'boolean') {
+          autoProxy = await setAutoProxy(env, body.autoProxy);
         }
         // 是否备份 IPA（仅 Node 版有效）
         if (typeof body.backup === 'boolean') {
@@ -775,6 +809,7 @@ export default {
         token: await getTokenStatus(env),
         defaults: DEFAULTS,
         backup: backupOn,
+        autoProxy,
         backupAvailable: env.SELF_HOSTED === true,   // 前端据此显示「仅 Docker 版可用」
         backupRoot: env.SELF_HOSTED ? backupRoot(env || {}) : '',
         // 管理页自身的版本（内容哈希）：前端据此发现「服务端更新了，该刷新页面」
