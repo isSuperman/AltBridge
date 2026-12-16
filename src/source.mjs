@@ -212,10 +212,9 @@ export async function buildApp(repo, opts = {}) {
       size: ipa.size,
       ...(sha256 ? { sha256 } : {}),
       minOSVersion: meta.MinimumOSVersion || '15.0',
-      localizedDescription: appendSource(
-        versionDescription(rel.body, meta.CFBundleDisplayName || info.name || repo, plain),
-        repoSource(repo),
-      ),
+      // 更新日志（版本描述）不加「来源」—— 来源只在应用描述 localizedDescription 里出现一次，
+      // 客户端会把两段都显示出来，加两处会看到两条「来源：…」
+      localizedDescription: versionDescription(rel.body, meta.CFBundleDisplayName || info.name || repo, plain),
       beta: !!rel.prerelease,
     });
   }

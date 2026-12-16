@@ -87,14 +87,14 @@ function stampFeedSource(app, feedUrl) {
   } else if (!out.localizedDescription) {
     out.localizedDescription = tail;
   }
-  // 版本描述是数组时，也给每个版本清洗 + 追加（客户端在「新版本」页看的是它）
+  // 版本描述（更新日志）只清洗、**不追加来源** —— 来源只在应用描述 localizedDescription 里出现一次
   if (Array.isArray(out.versions)) {
     out.versions = out.versions.map((v) => (v && typeof v.localizedDescription === 'string'
-      ? { ...v, localizedDescription: add(cleanMarkdown(v.localizedDescription)) }
+      ? { ...v, localizedDescription: cleanMarkdown(v.localizedDescription) }
       : v));
   }
   if (typeof out.versionDescription === 'string' && out.versionDescription) {
-    out.versionDescription = add(cleanMarkdown(out.versionDescription));
+    out.versionDescription = cleanMarkdown(out.versionDescription);
   }
   if (!out.sourceURL) out.sourceURL = feedUrl;
 
