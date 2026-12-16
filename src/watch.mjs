@@ -15,6 +15,7 @@ const DEFAULTS = {
   proxy: '',             // GitHub 镜像前缀（空 = 直连）
   backup: false,         // 是否把 IPA 备份到本地磁盘（仅 Docker/Node 版有效）
   autoProxy: false,      // 自动选择最快的 GitHub 镜像
+  proxyInSource: false,  // 主源里的地址（iconURL）是否也套镜像；默认用 GitHub 原始地址
   watch: [],             // 初始仓库列表
 };
 // 允许范围：太短会疯狂打 GitHub API，太长客户端永远看不到更新
@@ -40,6 +41,9 @@ const TOKEN_KEY = 'config:token';
 const BACKUP_KEY = 'config:backup';
 // 自动选择最快的镜像（'1' = 开）。开着时定时测速会按结果切换 config:proxy
 const AUTO_PROXY_KEY = 'config:autoProxy';
+// 主源里输出的地址（iconURL）是否也套镜像前缀（'1' = 是）。默认否：输出 GitHub 原始地址，
+// 镜像只用于服务端自己拉数据
+const PROXY_IN_SOURCE_KEY = 'config:proxyInSource';
 
 async function getWatch(env) {
   if (env.CACHE) {
@@ -197,6 +201,22 @@ async function getTokenStatus(env) {
   };
 }
 
+async function getProxyInSource(env) {
+  if (env.CACHE) {
+    try {
+      const v = await env.CACHE.get(PROXY_IN_SOURCE_KEY);
+      if (v !== null) return v === '1';
+    } catch {}
+  }
+  return DEFAULTS.proxyInSource;
+}
+
+async function setProxyInSource(env, on) {
+  if (!env.CACHE) throw new Error('没有绑定 KV，无法运行时修改');
+  await env.CACHE.put(PROXY_IN_SOURCE_KEY, on ? '1' : '0');
+  return !!on;
+}
+
 async function getAutoProxy(env) {
   if (env.CACHE) {
     try {
@@ -236,4 +256,5 @@ export {
   getToken, setToken, getTokenStatus,
   getBackup, setBackup,
   getAutoProxy, setAutoProxy,
+  getProxyInSource, setProxyInSource,
 };

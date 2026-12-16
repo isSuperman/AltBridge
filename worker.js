@@ -4,7 +4,7 @@ import { fetchFeed, mergeFeeds } from './src/feeds.mjs';
 import { parseImport } from './src/parse.mjs';
 import { normalizePrefix, benchMirror } from './src/proxy.mjs';
 import { ADMIN_HTML, ADMIN_VERSION } from './src/admin.mjs';
-import { getBackup, setBackup, getAutoProxy, setAutoProxy } from './src/watch.mjs';
+import { getBackup, setBackup, getAutoProxy, setAutoProxy, getProxyInSource, setProxyInSource } from './src/watch.mjs';
 import { fetchMirrorList, getMirrorHealth } from './src/mirrors.mjs';
 import { isAvailable as backupAvailable, backupState, backupIpa, listBackups, backupRoot, removeBackup, removeBackupFile, readBackupFile } from './src/backup.mjs';
 // worker.js — GitHub Release → AltStore/SideStore 源，跑在 Cloudflare Workers
@@ -65,7 +65,7 @@ const REPO_FIXED_COST = 3;  // repo + releases + tree
 const COST_PER_VERSION = 2; // 每个版本读 IPA 要 2 个请求
 const MAX_VERSIONS = 1;     // 每个仓库只取最新版
 // 缓存结构版本：改了 app 的字段结构（比如 subtitle 规则）就 +1，旧的单仓库缓存自动失效
-const CACHE_SCHEMA = 9;   // 9: versions[] 加 sha256（来自 Release asset 的 digest）
+const CACHE_SCHEMA = 10;  // 10: iconURL 不再套镜像（输出永远是 GitHub 原始地址）
 // 正在重建中的主源（key → Promise）。
 // 改配置时后台会重建，同时前台请求进来也会重建 —— 不去重就会重复拉 GitHub。
 // 这里让所有触发方共用同一次构建。
@@ -115,6 +115,8 @@ async function mainCacheState(env, prerelease) {
 async function buildOne(repo, env, plain, force, maxVersions = MAX_VERSIONS, proxy = '') {
   // 预发布开关：管理页可配（KV config:prerelease），没有则退回环境变量
   const pre = (await getPrerelease(env)) ? '1' : '';
+  // 主源里的地址是否套镜像（默认否）
+  const proxyInSource = await getProxyInSource(env);
   const key = `repo:${repo}:${plain ? 'plain' : 'md'}:${pre}:v${MAX_VERSIONS}:s${CACHE_SCHEMA}`;
   if (env.CACHE && !force) {
     const hit = await env.CACHE.get(key);
@@ -162,6 +164,7 @@ async function buildOne(repo, env, plain, force, maxVersions = MAX_VERSIONS, pro
       prerelease: !!pre,
       maxVersions: Math.max(1, maxVersions),
       proxy,
+      proxyInSource,
       saveComposedIcon,
       cachedComposedIcon,
     });
@@ -599,12 +602,16 @@ export default {
       let prerelease = await getPrerelease(env);
       let backupOn = await getBackup(env);
       let autoProxy = await getAutoProxy(env);
+      let proxyInSource = await getProxyInSource(env);
       let backupChanged = false;
+      let proxyInSourceChanged = false;
       // 保存前先记下旧值，用于「只删真正变化的缓存」
       const oldWatch = [...watch];
       const oldExclude = [...exclude];
       const oldFeeds = [...feeds];
       const oldProxy = proxy;
+      const oldName = sourceName;
+      const oldPrerelease = prerelease;
       let imported = null;
       let op = url.searchParams.get('op') || 'list';
 
@@ -635,6 +642,12 @@ export default {
         // 自动选择最快的镜像
         if (typeof body.autoProxy === 'boolean') {
           autoProxy = await setAutoProxy(env, body.autoProxy);
+        }
+        // 主源里是否使用镜像地址（iconURL 套镜像）
+        if (typeof body.proxyInSource === 'boolean') {
+          const was = proxyInSource;
+          proxyInSource = await setProxyInSource(env, body.proxyInSource);
+          if (was !== proxyInSource) proxyInSourceChanged = true;
         }
         // 是否备份 IPA（仅 Node 版有效）
         if (typeof body.backup === 'boolean') {
@@ -726,23 +739,12 @@ export default {
         //   - 外部源缓存键是 feed:<url>，只有被移除的才需要删。
         //
         // 免费版每天写入/删除/列出合计只有 1000 次，这样改一次配置通常只动 1~3 个键。
-        // 镜像前缀变了：所有缓存都必须作废，否则旧的直连结果会一直命中，
-        // 看起来像「改了镜像没生效」。这一步需要 list 一次，只在换镜像时发生。
+        // 镜像前缀只是服务端自己拉 GitHub 时用的加速（读 IPA / 合成图标 / 备份），
+        // 不影响源里输出的地址（永远是 GitHub 原始地址），所以换镜像不需要清缓存、
+        // 不需要重建源 —— 立刻生效，下次服务端拉数据就用新镜像了。
         const proxyChanged = oldProxy !== proxy;
         const removed = oldWatch.filter((r) => !watch.includes(r));
         const toDelete = [];
-
-        if (proxyChanged && env.CACHE) {
-          try {
-            const all = await env.CACHE.list({ limit: 1000 });
-            for (const k of all.keys) {
-              const n = k.name;
-              if (n.startsWith('repo:') || n.startsWith('feed:') || n.startsWith('src:')) {
-                toDelete.push(n);
-              }
-            }
-          } catch {}
-        }
 
         for (const repo of removed) {
           // 仓库被移除：清掉它的单仓库缓存（两种模式 + 带不带 prerelease）
@@ -761,9 +763,26 @@ export default {
           if (!feeds.includes(f)) toDelete.push(`feed:${f}`);
         }
 
+        // 「主源里是否使用镜像地址」变了：单仓库缓存里的 iconURL 还是旧值，
+        // 只能让它们全部失效（用 list 一次），重建时按新设置重新生成。
+        if (proxyInSourceChanged && env.CACHE) {
+          try {
+            const all = await env.CACHE.list({ limit: 1000 });
+            for (const k of all.keys) {
+              if (k.name.startsWith('repo:')) toDelete.push(k.name);
+            }
+          } catch {}
+        }
+
         if (toDelete.length) {
           await Promise.all(toDelete.map((k) => env.CACHE.delete(k).catch(() => {})));
         }
+
+        // 这次改动有没有影响「源内容」？只换了镜像 / 自动镜像 / 备份 / TTL 之类的，
+        // 源输出的内容完全没变 → 不需要重建源（也就看不到「保存后转圈重建」）。
+        const contentChanged = proxyInSourceChanged || JSON.stringify([oldWatch, oldExclude, oldFeeds, oldName, oldPrerelease])
+          !== JSON.stringify([watch, exclude, feeds, sourceName, prerelease]);
+        const needRebuild = contentChanged || op !== 'save';
 
         // 重建主源并写回 —— 放后台做（不 await）。
         //
@@ -777,7 +796,7 @@ export default {
         // 所以这里统一成与前台相同的 key 格式：`src:main:<pre>::<repos>|<feeds>|<name>|<pre?>`
         const fp = `${visible.join(',')}|${feeds.join(',')}|${sourceName}|${prerelease ? 1 : 0}`;
         const srcKeyForRebuild = `src:main:${prerelease ? '1' : ''}::${fp}`;
-        const rebuild = rebuildOnce(srcKeyForRebuild, async () => {
+        const rebuild = needRebuild ? rebuildOnce(srcKeyForRebuild, async () => {
           try {
             const src = visible.length || feeds.length
               ? await build(visible, env, { proxy, ctx })
@@ -801,8 +820,8 @@ export default {
           } catch {
             return null;
           }
-        });
-        try { ctx.waitUntil(rebuild); } catch { /* 不支持 waitUntil 就让它自己跑完 */ }
+        }) : null;
+        try { if (rebuild) ctx.waitUntil(rebuild); } catch { /* 不支持 waitUntil 就让它自己跑完 */ }
       }
       return new Response(JSON.stringify({
         op, watch, exclude, feeds, proxy, ttl, name: sourceName, prerelease,
@@ -810,6 +829,7 @@ export default {
         defaults: DEFAULTS,
         backup: backupOn,
         autoProxy,
+        proxyInSource,
         backupAvailable: env.SELF_HOSTED === true,   // 前端据此显示「仅 Docker 版可用」
         backupRoot: env.SELF_HOSTED ? backupRoot(env || {}) : '',
         // 管理页自身的版本（内容哈希）：前端据此发现「服务端更新了，该刷新页面」

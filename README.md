@@ -299,6 +299,16 @@ Release 正文是作者随手写的 Markdown，AltStore / SideStore 里经常显
 
 用于 `versionDescription`、`localizedDescription`（以及 `?plain=1` 的纯文本模式）。
 
+## 镜像的使用范围
+
+镜像（`config:proxy`）**只用于服务端自己拉 GitHub 时加速**：读 IPA 的 Info.plist、合成 .icon 图标、抓外部源 json、备份下载 IPA。
+
+源里输出给客户端的地址**默认永远是 GitHub 原始地址**（`downloadURL` / `iconURL`），
+所以换镜像不需要清缓存、不需要重建源，立即生效。
+
+如果希望客户端也走镜像（比如网络不通的环境），在管理页打开 **「主源里也使用镜像地址」**
+（`config:proxyInSource`）—— 此时 `iconURL` 会套镜像前缀，切换会重建一次源。
+
 ## 镜像列表 + 自动选择最快的镜像（Docker 版）
 
 数据来自 [git.hiwiki.org 的「选择镜像源」](https://git.hiwiki.org/zh-CN/mirrors) 的公开数据：
@@ -310,8 +320,8 @@ Release 正文是作者随手写的 Markdown，AltStore / SideStore 里经常显
   （Range 取某个 IPA 尾部 128KB，9s 超时），结果存 KV `mirrors:health`（`{ok,ms,checkedAt}`）。
   66 个镜像大约 3.7 小时轮一遍，非常轻。
 - **自动选择**：管理页「设置 → GitHub 镜像加速 → 自动选择最快的镜像」开关（`config:autoProxy`）。
-  每轮测完，在「最近 24h 测过且 ok」的镜像里选 ms 最低的；当前镜像为空/不可用/明显更慢（>50%）才切，
-  切换后清掉 `src:`/`repo:`/`feed:` 缓存。
+  每轮测完，在「最近 24h 测过且 ok」的镜像里选 ms 最低的；当前镜像为空/不可用/明显更慢（>50%）才切。
+  切换只改配置，不清缓存、不重建源。
 - **管理页**：「从列表选择」→ 底部弹层列出 66 个镜像（域名 · 网络 · 我们的测速 · 上游延迟），按我们的
   ms 排序，点「使用」即可切换；勾选自动选择后由系统按测速结果自动切。
 - 接口：`GET /mirrors`（需 `X-Admin-Key`，`?refresh=1` 强制重新抓列表）。

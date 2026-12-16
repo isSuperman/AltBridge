@@ -130,14 +130,15 @@ export function avatarFallback(repo) {
  * 如果仓库只有 .icon（iOS 18 新格式，SVG 图层）没有现成 PNG，
  * 会调用 composeIconPng 合成一张。合成的 PNG 由调用方用 saveComposedIcon 存盘。
  */
-export async function resolveIcon({ repo, token, branch, appName, proxy = '', saveComposed, cachedComposedUrl = '' }) {
+export async function resolveIcon({ repo, token, branch, appName, proxy = '', proxyInSource = false, saveComposed, cachedComposedUrl = '' }) {
   try {
     const b = branch || 'main';
     const tree = await fetchTree(repo, b, token);
     const hit = tree ? pickTreeIcon(tree, appName) : null;
     const url = hit ? rawIconURL(repo, b, hit.path) : null;
-    // 图标地址可以套镜像，让客户端也能加速加载
-    if (url) return { url: proxify(url, proxy), source: 'repo' };
+    // 输出给客户端的 iconURL：默认是 GitHub 原始地址；只有「在主源里使用镜像地址」开关打开时
+    // 才套镜像（让客户端也走加速）。镜像本身始终会用于服务端拉数据。
+    if (url) return { url: proxyInSource ? proxify(url, proxy) : url, source: 'repo' };
 
     // 没有现成 PNG：看能不能从 .icon 合成（iOS 18 新格式）
     if (tree && saveComposed) {

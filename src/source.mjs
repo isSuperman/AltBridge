@@ -131,7 +131,7 @@ function subtitleOf(summary, name, owner) {
  * 返回 null 表示「这个仓库里没有任何可安装的 .ipa」。
  */
 export async function buildApp(repo, opts = {}) {
-  const { token, plain = false, prerelease = false, maxVersions = 3, icon = null, proxy = '', saveComposedIcon = null, cachedComposedIcon = '' } = opts;
+  const { token, plain = false, prerelease = false, maxVersions = 3, icon = null, proxy = '', proxyInSource = false, saveComposedIcon = null, cachedComposedIcon = '' } = opts;
 
   let info;
   try {
@@ -251,6 +251,7 @@ export async function buildApp(repo, opts = {}) {
       branch: info && info.default_branch,
       appName: name,
       proxy,
+      proxyInSource,
       saveComposed: saveComposedIcon,
       cachedComposedUrl: cachedComposedIcon,
     });

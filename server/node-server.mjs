@@ -317,9 +317,10 @@ async function mirrorTick() {
       const best = bestMirror(list.mirrors, health);
       const next = decideAutoSwitch({ currentPrefix: cur, best, healthByKey: health, normalizePrefix });
       if (next && next !== cur) {
+        // 镜像只用于服务端自己拉 GitHub（读 IPA / 合成图标 / 备份），
+        // 源输出的地址不变 → 只存配置，不用清缓存、不用重建源
         console.log(`[镜像] 自动切换: ${cur || '（直连）'} → ${next}`);
         await setProxy(env, next);
-        await clearSourceCachesForProxy();
       }
     }
   } catch (e) {
@@ -329,21 +330,6 @@ async function mirrorTick() {
   }
 }
 
-// 切换镜像后清掉源缓存（和 /config 里 proxyChanged 的清理一致）
-async function clearSourceCachesForProxy() {
-  try {
-    const all = await CACHE.list({ limit: 1000 });
-    const del = [];
-    for (const k of all.keys) {
-      const n = k.name;
-      if (n.startsWith('repo:') || n.startsWith('feed:') || n.startsWith('src:')) del.push(n);
-    }
-    for (const n of del) { try { await CACHE.delete(n); } catch {} }
-    console.log(`[镜像] 已清理 ${del.length} 个缓存键`);
-  } catch (e) {
-    console.warn('[镜像] 清缓存失败:', e?.message || e);
-  }
-}
 
 let mirrorTimer = null;
 function startMirrors() {

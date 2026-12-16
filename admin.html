@@ -549,11 +549,21 @@ nav.seg button.on{background:var(--accent-soft);color:var(--accent);font-weight:
       <div id="proxyMsg" class="msg"></div>
 
       <div class="sub-card" style="margin-top:14px">
+        <label class="switch" style="padding:0" for="proxyInSourceInput">
+          <input id="proxyInSourceInput" type="checkbox">
+          <span class="sw-text">
+            <span class="sw-title">主源里也使用镜像地址</span>
+            <span class="sw-desc">关闭（默认）：源里输出的图标地址是 GitHub 原始地址，镜像只在服务端拉数据（读 IPA、合成图标、备份）时用。<br>打开：源里输出的 iconURL 也套镜像前缀（客户端下载图标也走镜像）—— 开启后会重建一次源。</span>
+          </span>
+        </label>
+      </div>
+
+      <div class="sub-card">
         <label class="switch" style="padding:0" for="autoProxyInput">
           <input id="autoProxyInput" type="checkbox">
           <span class="sw-text">
             <span class="sw-title">自动选择最快的镜像</span>
-            <span class="sw-desc">后台每 10 分钟轮换测速几个镜像（每次 3 个，低频），自动切到最快的那个。切换后会清缓存重建源。</span>
+            <span class="sw-desc">后台每 10 分钟轮换测速几个镜像（每次 3 个，低频），自动切到最快的那个。不用重建源，立即生效。</span>
           </span>
         </label>
         <div id="autoProxyMsg" class="msg"></div>
@@ -656,7 +666,7 @@ nav.seg button.on{background:var(--accent-soft);color:var(--accent);font-weight:
 })();
 const $ = (id) => document.getElementById(id);
 const storeKey = 'gh-source-admin-key';
-let state = { watch: [], exclude: [], feeds: [], proxy: '', ttl: 600, name: '', prerelease: false, backup: false, autoProxy: false, backupAvailable: false, token: {}, defaults: {}, cache: null };
+let state = { watch: [], exclude: [], feeds: [], proxy: '', ttl: 600, name: '', prerelease: false, backup: false, autoProxy: false, proxyInSource: false, backupAvailable: false, token: {}, defaults: {}, cache: null };
 // 记住页面加载时的服务端版本；之后每次响应对比，不一致就提示刷新
 let pageVersion = null;
 
@@ -854,6 +864,7 @@ async function load(quiet) {
     state.prerelease = !!j.prerelease;
     state.backup = !!j.backup;
     state.autoProxy = !!j.autoProxy;
+    state.proxyInSource = !!j.proxyInSource;
     state.backupAvailable = !!j.backupAvailable;
     state.token = j.token || {};
     state.defaults = j.defaults || {};
@@ -883,7 +894,7 @@ async function save(note) {
   try {
     const j = await api('/config', {
       method: 'POST',
-      body: JSON.stringify({ watch: state.watch, exclude: state.exclude, feeds: state.feeds, proxy: state.proxy, ttl: state.ttl, name: state.name, prerelease: state.prerelease, backup: state.backup, autoProxy: state.autoProxy }),
+      body: JSON.stringify({ watch: state.watch, exclude: state.exclude, feeds: state.feeds, proxy: state.proxy, ttl: state.ttl, name: state.name, prerelease: state.prerelease, backup: state.backup, autoProxy: state.autoProxy, proxyInSource: state.proxyInSource }),
     });
     checkVersion(j);
     state.watch = j.watch;
@@ -895,6 +906,7 @@ async function save(note) {
     state.prerelease = !!j.prerelease;
     state.backup = !!j.backup;
     state.autoProxy = !!j.autoProxy;
+    state.proxyInSource = !!j.proxyInSource;
     state.backupAvailable = !!j.backupAvailable;
     state.token = j.token || {};
     state.defaults = j.defaults || {};
@@ -1185,6 +1197,7 @@ function renderProxy() {
   el.value = state.proxy || '';
   msg($('proxyMsg'), state.proxy ? '当前：' + state.proxy : '当前：直连（未使用镜像）', state.proxy ? 'ok' : '');
   if ($('autoProxyInput')) $('autoProxyInput').checked = !!state.autoProxy;
+  if ($('proxyInSourceInput')) $('proxyInSourceInput').checked = !!state.proxyInSource;
   msg($('autoProxyMsg'), state.autoProxy ? '已开启：后台会轮换测速并自动切到最快镜像' : '', '');
   renderMirrorInfo();
 }
@@ -1264,6 +1277,12 @@ async function openMirrorSheet() {
 }
 
 $('mirrorPickBtn').onclick = openMirrorSheet;
+$('proxyInSourceInput').onchange = async () => {
+  state.proxyInSource = $('proxyInSourceInput').checked;
+  const ok = await save(state.proxyInSource ? '正在切换为镜像地址，重建源…' : '正在切换为原始地址，重建源…');
+  if (ok) toast(state.proxyInSource ? '主源里的地址已改为镜像地址' : '主源里的地址已改回 GitHub 原始地址', 'ok');
+};
+
 $('autoProxyInput').onchange = () => {
   state.autoProxy = $('autoProxyInput').checked;
   save('正在保存镜像设置…').then((ok) => {
@@ -1788,7 +1807,7 @@ function renderSummary() {
   } else if (c.state === 'missing') {
     bits.push(`<span class="chip warn">还没有缓存</span>`);
   }
-  bits.push(`<span class="chip">${state.proxy ? '镜像：' + escapeHtml(state.proxy) : '直连'}</span>`);
+  bits.push(`<span class="chip">${state.proxy ? '镜像：' + escapeHtml(state.proxy) + (state.proxyInSource ? '（主源也用）' : '') : '直连'}</span>`);
 
   const cls = warns.length ? 'warn' : 'ok';
   el.className = 'banner ' + cls;
