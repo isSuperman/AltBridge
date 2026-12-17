@@ -317,7 +317,7 @@ Release 正文是作者随手写的 Markdown，AltStore / SideStore 里经常显
 - 译文按 **原文 sha256 + 模型名** 缓存在 KV（`localize:<model>:<hash>`，30 天）——
   同一段正文只翻一次；换模型会自动重新翻译
 - 翻译对象：`localizedDescription`（应用描述）、`versionDescription`、`versions[].localizedDescription`
-- 用 **OpenAI 兼容**的 `/chat/completions` 接口：DeepSeek（`https://api.deepseek.com` / `deepseek-chat`）、
+- 用 **OpenAI 兼容**的 `/chat/completions` 接口：DeepSeek（`https://api.deepseek.com` / `deepseek-flash`，旧名 `deepseek-chat` 已于 2026-07 停用）、
   OpenAI（`https://api.openai.com/v1` / `gpt-4o-mini`）或任何兼容网关；配置存 KV `config:llm`
   （`{baseURL, model, apiKey}`），apiKey 不回传前端（只给 `apiKeySet` + 提示）
 - 翻译失败不抛错：原文照常输出

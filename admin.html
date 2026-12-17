@@ -588,7 +588,7 @@ nav.seg button.on{background:var(--accent-soft);color:var(--accent);font-weight:
         <label class="lbl" for="llmBaseInput">API 地址（OpenAI 兼容）</label>
         <input id="llmBaseInput" placeholder="https://api.deepseek.com" autocomplete="off">
         <label class="lbl" for="llmModelInput" style="margin-top:10px">模型</label>
-        <input id="llmModelInput" placeholder="deepseek-chat" autocomplete="off">
+        <input id="llmModelInput" placeholder="deepseek-flash" autocomplete="off">
         <label class="lbl" for="llmKeyInput" style="margin-top:10px">API Key</label>
         <div class="row nowrap">
           <input id="llmKeyInput" type="password" class="grow" placeholder="留空 = 不修改" autocomplete="off">
@@ -1359,7 +1359,7 @@ $('llmClearBtn').onclick = async () => {
 document.querySelectorAll('[data-llm-preset]').forEach((b) => {
   b.onclick = () => {
     const p = b.dataset.llmPreset;
-    if (p === 'deepseek') { $('llmBaseInput').value = 'https://api.deepseek.com'; $('llmModelInput').value = 'deepseek-chat'; }
+    if (p === 'deepseek') { $('llmBaseInput').value = 'https://api.deepseek.com'; $('llmModelInput').value = 'deepseek-flash'; }
     if (p === 'openai') { $('llmBaseInput').value = 'https://api.openai.com/v1'; $('llmModelInput').value = 'gpt-4o-mini'; }
   };
 });
