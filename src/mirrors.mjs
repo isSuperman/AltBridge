@@ -114,6 +114,18 @@ export async function getMirrorHealth(env) {
   return {};
 }
 
+// 返回的字节里有没有 zip 的 EOCD 签名（PK\x05\x06）—— 有才是真 IPA 的尾部
+function hasEocd(buf) {
+  try {
+    const u8 = new Uint8Array(buf);
+    const sig = [0x50, 0x4b, 0x05, 0x06];
+    for (let i = u8.length - 4; i >= 0; i--) {
+      if (u8[i] === sig[0] && u8[i + 1] === sig[1] && u8[i + 2] === sig[2] && u8[i + 3] === sig[3]) return true;
+    }
+    return false;
+  } catch { return false; }
+}
+
 /**
  * 测一个镜像：对它套上「取 IPA 尾部 128KB」的 Range 请求，计时。
  * target = { url, size }（某个 app 的 downloadURL + 大小）
@@ -136,6 +148,12 @@ export async function probeMirror(base, target) {
     const ms = Date.now() - t0;
     if (!(r.ok || r.status === 206)) return { ok: false, ms, error: 'HTTP ' + r.status };
     if (!buf || buf.byteLength < 1024) return { ok: false, ms, error: 'body too small' };
+    // 必须确认拿到的是 IPA（zip）的尾部，而不是镜像站返回的 HTML 页面：
+    //   - content-type 是 text/html → 直接判失败（实测 gh.meali.top 就是这样：返回 2KB 首页）
+    //   - 我们在请求 IPA 尾部 128KB，zip 的 EOCD（PK\x05\x06）一定在尾部，检查它的签名
+    const ct = String(r.headers.get('content-type') || '').toLowerCase();
+    if (ct.includes('text/html')) return { ok: false, ms, error: 'HTML page (not a file)' };
+    if (!hasEocd(buf)) return { ok: false, ms, error: 'no zip EOCD (not an IPA)' };
     return { ok: true, ms };
   } catch (e) {
     return { ok: false, ms: Date.now() - t0, error: String((e && e.message) || e) };
