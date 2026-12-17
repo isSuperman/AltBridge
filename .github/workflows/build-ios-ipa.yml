@@ -1,0 +1,53 @@
+name: Build iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "ios/**"
+      - ".github/workflows/build-ios-ipa.yml"
+    tags:
+      - "ios-v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore icons
+        run: bash ./scripts/restore-icons.sh
+
+      - name: Build (unsigned)
+        run: |
+          xcodebuild -project AltBridge.xcodeproj -scheme AltBridge \
+            -configuration Release -sdk iphoneos \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO build
+
+      - name: Package IPA
+        run: |
+          APP=$(find build/DerivedData -name "AltBridge.app" -path "*Release-iphoneos*" | head -1)
+          mkdir -p build/Payload
+          cp -R "$APP" build/Payload/
+          (cd build && zip -qry AltBridge.ipa Payload)
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AltBridge-ipa
+          path: ios/build/AltBridge.ipa
+
+      - name: Release on tag
+        if: startsWith(github.ref, 'refs/tags/ios-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ios/build/AltBridge.ipa
+          generate_release_notes: true
