@@ -4,7 +4,8 @@ import { fetchFeed, mergeFeeds } from './src/feeds.mjs';
 import { parseImport } from './src/parse.mjs';
 import { normalizePrefix, benchMirror } from './src/proxy.mjs';
 import { ADMIN_HTML, ADMIN_VERSION } from './src/admin.mjs';
-import { getBackup, setBackup, getAutoProxy, setAutoProxy, getProxyInSource, setProxyInSource } from './src/watch.mjs';
+import { getBackup, setBackup, getAutoProxy, setAutoProxy, getProxyInSource, setProxyInSource, getLocalize, setLocalize, getLlm, setLlm, getLlmStatus } from './src/watch.mjs';
+import { localizeApps } from './src/localize.mjs';
 import { fetchMirrorList, getMirrorHealth } from './src/mirrors.mjs';
 import { isAvailable as backupAvailable, backupState, backupIpa, listBackups, backupRoot, removeBackup, removeBackupFile, readBackupFile } from './src/backup.mjs';
 // worker.js — GitHub Release → AltStore/SideStore 源，跑在 Cloudflare Workers
@@ -327,6 +328,19 @@ async function build(repos, env, opts = {}) {
     feedErrors = merged.errors;
   }
 
+  // 描述本地化（可选开关，默认关）：把英文的应用描述 / 更新日志翻成简体中文。
+  // 译文按原文 hash 缓存在 KV（localize:<sha256>），同一段正文只翻一次。
+  if (await getLocalize(env)) {
+    const llm = await getLlm(env);
+    if (llm.baseURL && llm.model) {
+      try {
+        await localizeApps(apps, { cache: env.CACHE, llm, log: (m) => console.warn(m) });
+      } catch (e) {
+        console.warn('[本地化] 异常:', String((e && e.message) || e));
+      }
+    }
+  }
+
   const allErrors = [...errors, ...feedErrors.map((f) => ({ repo: f.feed, error: f.error }))];
   // 有仓库因为预算被推迟时，这份结果不完整，标出来让调用方别缓存
   const incomplete = results.some((r) => r && r.deferred);
@@ -603,8 +617,11 @@ export default {
       let backupOn = await getBackup(env);
       let autoProxy = await getAutoProxy(env);
       let proxyInSource = await getProxyInSource(env);
+      let localize = await getLocalize(env);
       let backupChanged = false;
       let proxyInSourceChanged = false;
+      let localizeChanged = false;
+      let llmChanged = false;
       // 保存前先记下旧值，用于「只删真正变化的缓存」
       const oldWatch = [...watch];
       const oldExclude = [...exclude];
@@ -642,6 +659,17 @@ export default {
         // 自动选择最快的镜像
         if (typeof body.autoProxy === 'boolean') {
           autoProxy = await setAutoProxy(env, body.autoProxy);
+        }
+        // 描述本地化（简体中文）
+        if (typeof body.localize === 'boolean') {
+          const was = localize;
+          localize = await setLocalize(env, body.localize);
+          if (was !== localize) localizeChanged = true;
+        }
+        // LLM 配置（{baseURL, model, apiKey}），apiKey 传 undefined = 不改
+        if (body.llm && typeof body.llm === 'object') {
+          await setLlm(env, body.llm);
+          llmChanged = true;     // 换了模型/Key：重建一次，让译文按新配置重新生成
         }
         // 主源里是否使用镜像地址（iconURL 套镜像）
         if (typeof body.proxyInSource === 'boolean') {
@@ -780,7 +808,7 @@ export default {
 
         // 这次改动有没有影响「源内容」？只换了镜像 / 自动镜像 / 备份 / TTL 之类的，
         // 源输出的内容完全没变 → 不需要重建源（也就看不到「保存后转圈重建」）。
-        const contentChanged = proxyInSourceChanged || JSON.stringify([oldWatch, oldExclude, oldFeeds, oldName, oldPrerelease])
+        const contentChanged = proxyInSourceChanged || localizeChanged || (llmChanged && localize) || JSON.stringify([oldWatch, oldExclude, oldFeeds, oldName, oldPrerelease])
           !== JSON.stringify([watch, exclude, feeds, sourceName, prerelease]);
         const needRebuild = contentChanged || op !== 'save';
 
@@ -830,6 +858,8 @@ export default {
         backup: backupOn,
         autoProxy,
         proxyInSource,
+        localize,
+        llm: await getLlmStatus(env),
         backupAvailable: env.SELF_HOSTED === true,   // 前端据此显示「仅 Docker 版可用」
         backupRoot: env.SELF_HOSTED ? backupRoot(env || {}) : '',
         // 管理页自身的版本（内容哈希）：前端据此发现「服务端更新了，该刷新页面」

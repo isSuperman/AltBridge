@@ -16,6 +16,7 @@ const DEFAULTS = {
   backup: false,         // 是否把 IPA 备份到本地磁盘（仅 Docker/Node 版有效）
   autoProxy: false,      // 自动选择最快的 GitHub 镜像
   proxyInSource: false,  // 主源里的地址（iconURL）是否也套镜像；默认用 GitHub 原始地址
+  localize: false,       // 是否把英文描述/更新日志翻成简体中文（需要配 LLM）
   watch: [],             // 初始仓库列表
 };
 // 允许范围：太短会疯狂打 GitHub API，太长客户端永远看不到更新
@@ -44,6 +45,10 @@ const AUTO_PROXY_KEY = 'config:autoProxy';
 // 主源里输出的地址（iconURL）是否也套镜像前缀（'1' = 是）。默认否：输出 GitHub 原始地址，
 // 镜像只用于服务端自己拉数据
 const PROXY_IN_SOURCE_KEY = 'config:proxyInSource';
+// 描述本地化（简体中文）：'1' = 开。需要配 LLM
+const LOCALIZE_KEY = 'config:localize';
+// LLM 配置（JSON）：{ baseURL, model, apiKey }。apiKey 永远不回传前端，只给 status
+const LLM_KEY = 'config:llm';
 
 async function getWatch(env) {
   if (env.CACHE) {
@@ -201,6 +206,62 @@ async function getTokenStatus(env) {
   };
 }
 
+async function getLocalize(env) {
+  if (env.CACHE) {
+    try {
+      const v = await env.CACHE.get(LOCALIZE_KEY);
+      if (v !== null) return v === '1';
+    } catch {}
+  }
+  return DEFAULTS.localize;
+}
+
+async function setLocalize(env, on) {
+  if (!env.CACHE) throw new Error('没有绑定 KV，无法运行时修改');
+  await env.CACHE.put(LOCALIZE_KEY, on ? '1' : '0');
+  return !!on;
+}
+
+// LLM 配置：{ baseURL, model, apiKey }（apiKey 只在这里内部用，不回前端）
+async function getLlm(env) {
+  const empty = { baseURL: '', model: '', apiKey: '' };
+  if (!env.CACHE) return empty;
+  try {
+    const raw = await env.CACHE.get(LLM_KEY);
+    if (!raw) return empty;
+    const j = JSON.parse(raw);
+    return {
+      baseURL: String((j && j.baseURL) || '').trim(),
+      model: String((j && j.model) || '').trim(),
+      apiKey: String((j && j.apiKey) || '').trim(),
+    };
+  } catch { return empty; }
+}
+
+// 保存 LLM 配置。apiKey 传 undefined 表示「不改」；传空字符串表示「清除」
+async function setLlm(env, patch) {
+  if (!env.CACHE) throw new Error('没有绑定 KV，无法运行时修改');
+  const cur = await getLlm(env);
+  const next = {
+    baseURL: patch && typeof patch.baseURL === 'string' ? patch.baseURL.trim() : cur.baseURL,
+    model: patch && typeof patch.model === 'string' ? patch.model.trim() : cur.model,
+    apiKey: patch && typeof patch.apiKey === 'string' ? patch.apiKey.trim() : cur.apiKey,
+  };
+  await env.CACHE.put(LLM_KEY, JSON.stringify(next));
+  return next;
+}
+
+// 给前端的状态：只告诉「有没有 key」和提示，不回传 apiKey
+async function getLlmStatus(env) {
+  const c = await getLlm(env);
+  return {
+    baseURL: c.baseURL,
+    model: c.model,
+    apiKeySet: !!c.apiKey,
+    apiKeyHint: c.apiKey ? (c.apiKey.length > 12 ? c.apiKey.slice(0, 3) + '…' + c.apiKey.slice(-4) : '••••') : '',
+  };
+}
+
 async function getProxyInSource(env) {
   if (env.CACHE) {
     try {
@@ -257,4 +318,5 @@ export {
   getBackup, setBackup,
   getAutoProxy, setAutoProxy,
   getProxyInSource, setProxyInSource,
+  getLocalize, setLocalize, getLlm, setLlm, getLlmStatus,
 };

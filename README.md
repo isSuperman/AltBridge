@@ -309,6 +309,23 @@ Release 正文是作者随手写的 Markdown，AltStore / SideStore 里经常显
 如果希望客户端也走镜像（比如网络不通的环境），在管理页打开 **「主源里也使用镜像地址」**
 （`config:proxyInSource`）—— 此时 `iconURL` 会套镜像前缀，切换会重建一次源。
 
+## 描述本地化（简体中文，可选开关）
+
+很多仓库的 Release 正文是英文，或中英混杂。管理页「设置 → 描述本地化」可以开一个开关：
+
+- **只翻「不是中文为主」的文本**（`cjkRatio < 0.4` 才翻；中文原文不动，省钱）
+- 译文按 **原文 sha256 + 模型名** 缓存在 KV（`localize:<model>:<hash>`，30 天）——
+  同一段正文只翻一次；换模型会自动重新翻译
+- 翻译对象：`localizedDescription`（应用描述）、`versionDescription`、`versions[].localizedDescription`
+- 用 **OpenAI 兼容**的 `/chat/completions` 接口：DeepSeek（`https://api.deepseek.com` / `deepseek-chat`）、
+  OpenAI（`https://api.openai.com/v1` / `gpt-4o-mini`）或任何兼容网关；配置存 KV `config:llm`
+  （`{baseURL, model, apiKey}`），apiKey 不回传前端（只给 `apiKeySet` + 提示）
+- 翻译失败不抛错：原文照常输出
+- 单段超过 4000 字符会截断（截断后加 `…`）
+
+模块：`src/localize.mjs`；`build()` 在合并外部源后调用 `localizeApps(apps, …)`。
+开关是 `config:localize`（默认关），开关变化会触发一次源重建。
+
 ## 镜像列表 + 自动选择最快的镜像（Docker 版）
 
 数据来自 [git.hiwiki.org 的「选择镜像源」](https://git.hiwiki.org/zh-CN/mirrors) 的公开数据：

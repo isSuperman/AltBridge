@@ -573,6 +573,37 @@ nav.seg button.on{background:var(--accent-soft);color:var(--accent);font-weight:
       <div class="hint">下载 IPA 和图标会走它；失败自动回退直连。API 请求（api.github.com）不会走镜像，避免把 token 交给第三方。</div>
     </div>
 
+    <div class="card">
+      <label class="block">描述本地化（简体中文）</label>
+      <label class="switch" style="padding:0" for="localizeInput">
+        <input id="localizeInput" type="checkbox">
+        <span class="sw-text">
+          <span class="sw-title">把英文的描述 / 更新日志翻成简体中文</span>
+          <span class="sw-desc">只翻「不是中文为主」的文本（中文原文不动）；译文按原文 hash 缓存，同一段只翻一次。需要先配好下面的 LLM。</span>
+        </span>
+      </label>
+      <div id="localizeMsg" class="msg"></div>
+
+      <div class="sub-card">
+        <label class="lbl" for="llmBaseInput">API 地址（OpenAI 兼容）</label>
+        <input id="llmBaseInput" placeholder="https://api.deepseek.com" autocomplete="off">
+        <label class="lbl" for="llmModelInput" style="margin-top:10px">模型</label>
+        <input id="llmModelInput" placeholder="deepseek-chat" autocomplete="off">
+        <label class="lbl" for="llmKeyInput" style="margin-top:10px">API Key</label>
+        <div class="row nowrap">
+          <input id="llmKeyInput" type="password" class="grow" placeholder="留空 = 不修改" autocomplete="off">
+          <button id="llmClearBtn" class="ghost">清除 Key</button>
+        </div>
+        <div id="llmMsg" class="msg"></div>
+        <div class="row" style="margin-top:10px;gap:6px;flex-wrap:wrap">
+          <button class="ghost xs" data-llm-preset="deepseek">DeepSeek</button>
+          <button class="ghost xs" data-llm-preset="openai">OpenAI</button>
+          <button id="llmSaveBtn">保存 LLM 设置</button>
+        </div>
+        <div class="hint">支持 DeepSeek / OpenAI / 任何 OpenAI 兼容网关（地址会拼上 <code>/chat/completions</code>）。</div>
+      </div>
+    </div>
+
     <!-- 镜像列表弹层的 pane（由 sheet 承担显示） -->
     <div id="mirrorPane" class="hide">
       <div class="hint" style="margin:0 0 8px">列表来自 git.hiwiki.org（每 12 小时抓一次）。状态列是我们自己测的。</div>
@@ -666,7 +697,7 @@ nav.seg button.on{background:var(--accent-soft);color:var(--accent);font-weight:
 })();
 const $ = (id) => document.getElementById(id);
 const storeKey = 'gh-source-admin-key';
-let state = { watch: [], exclude: [], feeds: [], proxy: '', ttl: 600, name: '', prerelease: false, backup: false, autoProxy: false, proxyInSource: false, backupAvailable: false, token: {}, defaults: {}, cache: null };
+let state = { watch: [], exclude: [], feeds: [], proxy: '', ttl: 600, name: '', prerelease: false, backup: false, autoProxy: false, proxyInSource: false, localize: false, llm: { baseURL: '', model: '', apiKeySet: false, apiKeyHint: '' }, backupAvailable: false, token: {}, defaults: {}, cache: null };
 // 记住页面加载时的服务端版本；之后每次响应对比，不一致就提示刷新
 let pageVersion = null;
 
@@ -865,6 +896,8 @@ async function load(quiet) {
     state.backup = !!j.backup;
     state.autoProxy = !!j.autoProxy;
     state.proxyInSource = !!j.proxyInSource;
+    state.localize = !!j.localize;
+    state.llm = j.llm || state.llm;
     state.backupAvailable = !!j.backupAvailable;
     state.token = j.token || {};
     state.defaults = j.defaults || {};
@@ -894,7 +927,7 @@ async function save(note) {
   try {
     const j = await api('/config', {
       method: 'POST',
-      body: JSON.stringify({ watch: state.watch, exclude: state.exclude, feeds: state.feeds, proxy: state.proxy, ttl: state.ttl, name: state.name, prerelease: state.prerelease, backup: state.backup, autoProxy: state.autoProxy, proxyInSource: state.proxyInSource }),
+      body: JSON.stringify({ watch: state.watch, exclude: state.exclude, feeds: state.feeds, proxy: state.proxy, ttl: state.ttl, name: state.name, prerelease: state.prerelease, backup: state.backup, autoProxy: state.autoProxy, proxyInSource: state.proxyInSource, localize: state.localize }),
     });
     checkVersion(j);
     state.watch = j.watch;
@@ -1200,6 +1233,7 @@ function renderProxy() {
   if ($('proxyInSourceInput')) $('proxyInSourceInput').checked = !!state.proxyInSource;
   msg($('autoProxyMsg'), state.autoProxy ? '已开启：后台会轮换测速并自动切到最快镜像' : '', '');
   renderMirrorInfo();
+  renderLocalize();
 }
 
 let mirrorCache = null;   // /mirrors 响应（弹层打开时用）
@@ -1275,6 +1309,60 @@ async function openMirrorSheet() {
     box.appendChild(row);
   });
 }
+
+function renderLocalize() {
+  if (!$('localizeInput')) return;
+  $('localizeInput').checked = !!state.localize;
+  const l = state.llm || {};
+  if ($('llmBaseInput') && document.activeElement !== $('llmBaseInput')) $('llmBaseInput').value = l.baseURL || '';
+  if ($('llmModelInput') && document.activeElement !== $('llmModelInput')) $('llmModelInput').value = l.model || '';
+  const ready = !!(l.baseURL && l.model && l.apiKeySet);
+  msg($('localizeMsg'), state.localize
+      ? (ready ? '已开启本地化（已配好 LLM）' : '已开启，但 LLM 还没配全（要填地址/模型/Key 才会生效）')
+      : '未开启：描述与更新日志保持原文',
+      state.localize && !ready ? 'err' : '');
+  msg($('llmMsg'), l.apiKeySet ? ('API Key 已设置（' + (l.apiKeyHint || '') + '）') : 'API Key 未设置', l.apiKeySet ? 'ok' : '');
+}
+$('localizeInput').onchange = () => {
+  state.localize = $('localizeInput').checked;
+  save('正在保存本地化设置…').then((ok) => { if (ok) toast(state.localize ? '已开启描述本地化' : '已关闭描述本地化', 'ok'); });
+};
+$('llmSaveBtn').onclick = async () => {
+  const baseURL = ($('llmBaseInput').value || '').trim();
+  const model = ($('llmModelInput').value || '').trim();
+  const apiKey = ($('llmKeyInput').value || '').trim();
+  if (!baseURL || !model) { msg($('llmMsg'), '请填写 API 地址和模型名', 'err'); return; }
+  saving = true; setBusy(true, '正在保存 LLM 设置…');
+  try {
+    const j = await api('/config', { method: 'POST', body: JSON.stringify({ llm: { baseURL, model, ...(apiKey ? { apiKey } : {}) } }) });
+    checkVersion(j);
+    state.llm = j.llm || state.llm;
+    $('llmKeyInput').value = '';
+    renderLocalize();
+    setBusy(false, '已保存 ✓');
+    toast('LLM 设置已保存', 'ok');
+  } catch (e) { setBusy(false, '', false); toast('保存失败：' + e.message, 'err', 4000); }
+  finally { saving = false; }
+};
+$('llmClearBtn').onclick = async () => {
+  if (!(await askConfirm('清除已保存的 API Key？', '清除'))) return;
+  saving = true; setBusy(true, '正在清除…');
+  try {
+    const j = await api('/config', { method: 'POST', body: JSON.stringify({ llm: { apiKey: '' } }) });
+    state.llm = j.llm || state.llm;
+    renderLocalize();
+    setBusy(false, '已清除 ✓');
+    toast('API Key 已清除', 'ok');
+  } catch (e) { setBusy(false, '', false); toast('清除失败：' + e.message, 'err', 4000); }
+  finally { saving = false; }
+};
+document.querySelectorAll('[data-llm-preset]').forEach((b) => {
+  b.onclick = () => {
+    const p = b.dataset.llmPreset;
+    if (p === 'deepseek') { $('llmBaseInput').value = 'https://api.deepseek.com'; $('llmModelInput').value = 'deepseek-chat'; }
+    if (p === 'openai') { $('llmBaseInput').value = 'https://api.openai.com/v1'; $('llmModelInput').value = 'gpt-4o-mini'; }
+  };
+});
 
 $('mirrorPickBtn').onclick = openMirrorSheet;
 $('proxyInSourceInput').onchange = async () => {
