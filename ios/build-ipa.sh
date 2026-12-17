@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# 在 Linux 上交叉编译 AltBridge iOS 客户端并打包 IPA（ad-hoc 签名，供 SideStore/AltStore/Gnoix 重签安装）。
+# 依赖：clang、ld64.lld、一个 iPhoneOS SDK、ldid（可选，没有则生成未签名 IPA）。
+#
+# 用法：
+#   SDK=/path/to/iPhoneOS16.5.sdk ./build-ipa.sh
+#   LDID=/path/to/ldid SDK=... ./build-ipa.sh
+set -euo pipefail
+cd "$(dirname "$0")"
+
+SDK="${SDK:?请设置 SDK 环境变量指向 iPhoneOS SDK，例如 SDK=~/sdks/iPhoneOS16.5.sdk}"
+MIN_IOS="${MIN_IOS:-16.0}"
+SDK_VERSION="${SDK_VERSION:-16.5}"
+CLANG="${CLANG:-clang}"
+LD64="${LD64:-ld64.lld}"
+LDID="${LDID:-$(command -v ldid || true)}"
+OUT_DIR="${OUT_DIR:-build}"
+APP_NAME="AltBridge"
+BUNDLE_ID="app.altbridge.client"
+
+# 图标以 base64 存在仓库里，缺失时先还原
+[ -f AltBridge/Icons/Icon-1024.png ] || bash ./scripts/restore-icons.sh
+
+APP_DIR="$OUT_DIR/Payload/$APP_NAME.app"
+rm -rf "$OUT_DIR/Payload" "$OUT_DIR/obj"
+mkdir -p "$APP_DIR" "$OUT_DIR/obj"
+
+echo "==> 编译 (arm64, iOS $MIN_IOS+)"
+OBJECTS=()
+for src in AltBridge/*.m; do
+  obj="$OUT_DIR/obj/$(basename "${src%.m}").o"
+  "$CLANG" -target "arm64-apple-ios$MIN_IOS" \
+    -isysroot "$SDK" \
+    -fobjc-arc -fmodules -O2 -Wall -Wno-unused-parameter \
+    -c "$src" -o "$obj"
+  OBJECTS+=("$obj")
+done
+
+echo "==> 链接"
+"$LD64" -arch arm64 \
+  -platform_version ios "$MIN_IOS" "$SDK_VERSION" \
+  -syslibroot "$SDK" \
+  -o "$APP_DIR/$APP_NAME" \
+  "${OBJECTS[@]}" \
+  -framework UIKit -framework Foundation -framework Security \
+  -framework SafariServices -framework QuartzCore \
+  -lobjc -lSystem
+chmod +x "$APP_DIR/$APP_NAME"
+
+echo "==> 组装 .app"
+cp AltBridge/Info.plist "$APP_DIR/Info.plist"
+cp AltBridge/Icons/Icon-*.png AltBridge/Icons/LaunchLogo*.png "$APP_DIR/"
+# PkgInfo 让部分工具识别这是应用包
+printf 'APPL????' > "$APP_DIR/PkgInfo"
+
+if [ -n "$LDID" ]; then
+  echo "==> ad-hoc 签名 (ldid)"
+  # entitlements 里带上 application-identifier，重签工具会按自己的团队改写
+  cat > "$OUT_DIR/entitlements.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>application-identifier</key>
+	<string>TEAMID.$BUNDLE_ID</string>
+	<key>get-task-allow</key>
+	<false/>
+</dict>
+</plist>
+EOF
+  # ldid 在某些文件系统（如 btrfs）上原地签名会失败，拷到临时目录签完再拷回
+  TMP_DIR="$(mktemp -d)"
+  cp "$APP_DIR/$APP_NAME" "$TMP_DIR/$APP_NAME"
+  "$LDID" "-S$OUT_DIR/entitlements.plist" "$TMP_DIR/$APP_NAME"
+  cp "$TMP_DIR/$APP_NAME" "$APP_DIR/$APP_NAME"
+  chmod +x "$APP_DIR/$APP_NAME"
+  rm -rf "$TMP_DIR"
+else
+  echo "==> 未找到 ldid，生成未签名 IPA（重签工具同样可以处理）"
+fi
+
+IPA="$OUT_DIR/$APP_NAME.ipa"
+rm -f "$IPA"
+(cd "$OUT_DIR" && zip -qr "$APP_NAME.ipa" Payload)
+echo "==> 完成: $IPA ($(du -h "$IPA" | cut -f1))"

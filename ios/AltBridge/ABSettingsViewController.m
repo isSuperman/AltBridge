@@ -1,0 +1,634 @@
+#import "ABSettingsViewController.h"
+#import "ABConnectViewController.h"
+#import "ABFormViewController.h"
+#import "ABMirrorsViewController.h"
+#import "ABTheme.h"
+#import "ABComponents.h"
+#import "ABStore.h"
+#import "ABAPIClient.h"
+#import "ABDemoData.h"
+#import <SafariServices/SafariServices.h>
+
+/// 带开关的设置行
+@interface ABSwitchCell : UITableViewCell
+@property (nonatomic, strong) UISwitch *toggle;
+@property (nonatomic, copy, nullable) void (^onToggle)(BOOL isOn);
+@end
+
+@implementation ABSwitchCell
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier {
+    self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
+    if (self) {
+        self.selectionStyle = UITableViewCellSelectionStyleNone;
+        _toggle = [UISwitch new];
+        _toggle.onTintColor = ABTheme.accentColor;
+        [_toggle addTarget:self action:@selector(toggled)
+          forControlEvents:UIControlEventValueChanged];
+        self.accessoryView = _toggle;
+    }
+    return self;
+}
+- (void)toggled {
+    [ABTheme selectionHaptic];
+    if (self.onToggle) self.onToggle(self.toggle.isOn);
+}
+@end
+
+@interface ABSettingsViewController ()
+@property (nonatomic, strong, nullable) ABConfig *config;
+@property (nonatomic, strong, nullable) NSError *loadError;
+@property (nonatomic, assign) BOOL loading;
+@property (nonatomic, strong) NSArray<NSArray<NSDictionary *> *> *sections;
+@property (nonatomic, strong) NSArray<NSString *> *sectionTitles;
+@property (nonatomic, strong) NSArray<NSString *> *sectionFooters;
+@end
+
+@implementation ABSettingsViewController
+
+- (instancetype)init {
+    return [super initWithStyle:UITableViewStyleInsetGrouped];
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"设置";
+    self.navigationController.navigationBar.prefersLargeTitles = YES;
+    UIRefreshControl *refresh = [UIRefreshControl new];
+    [refresh addTarget:self action:@selector(reloadData)
+      forControlEvents:UIControlEventValueChanged];
+    self.refreshControl = refresh;
+    [NSNotificationCenter.defaultCenter addObserver:self
+        selector:@selector(connectionChanged)
+            name:ABConnectionDidChangeNotification object:nil];
+    [self rebuildSections];
+    [self reloadData];
+}
+
+- (void)connectionChanged {
+    self.config = nil;
+    self.loadError = nil;
+    [self rebuildSections];
+    [self.tableView reloadData];
+    [self reloadData];
+}
+
+- (void)reloadData {
+    if (ABStore.shared.demoMode) {
+        self.config = ABDemoData.config;
+        [self.refreshControl endRefreshing];
+        [self rebuildSections];
+        [self.tableView reloadData];
+        return;
+    }
+    if (!ABStore.shared.isConnected) {
+        self.config = nil;
+        [self.refreshControl endRefreshing];
+        [self rebuildSections];
+        [self.tableView reloadData];
+        return;
+    }
+    if (self.loading) return;
+    self.loading = YES;
+    __weak typeof(self) weakSelf = self;
+    [ABAPIClient.shared fetchConfigWithCompletion:^(ABConfig *config, NSError *error) {
+        weakSelf.loading = NO;
+        [weakSelf.refreshControl endRefreshing];
+        if (error) {
+            if (!weakSelf.config) weakSelf.loadError = error;
+            else [ABToast showError:error inView:weakSelf.view];
+        } else {
+            weakSelf.config = config;
+            weakSelf.loadError = nil;
+        }
+        [weakSelf rebuildSections];
+        [weakSelf.tableView reloadData];
+    }];
+}
+
+#pragma mark - 行模型
+
+- (NSDictionary *)row:(NSString *)key
+                title:(NSString *)title
+                value:(NSString *)value
+               symbol:(NSString *)symbol
+                color:(UIColor *)color
+           disclosure:(BOOL)disclosure {
+    return @{@"key": key, @"title": title, @"value": value ?: @"",
+             @"symbol": symbol, @"color": color, @"disclosure": @(disclosure)};
+}
+
+- (NSDictionary *)switchRow:(NSString *)key
+                      title:(NSString *)title
+                     symbol:(NSString *)symbol
+                      color:(UIColor *)color
+                         on:(BOOL)on
+                    enabled:(BOOL)enabled {
+    return @{@"key": key, @"title": title, @"symbol": symbol, @"color": color,
+             @"switch": @YES, @"on": @(on), @"enabled": @(enabled)};
+}
+
+- (NSString *)ttlLabel:(NSInteger)ttl {
+    if (ttl < 60) return [NSString stringWithFormat:@"%ld 秒", (long)ttl];
+    if (ttl < 3600) return [NSString stringWithFormat:@"%ld 分钟", (long)(ttl / 60)];
+    if (ttl < 86400) return [NSString stringWithFormat:@"%ld 小时", (long)(ttl / 3600)];
+    return @"1 天";
+}
+
+- (void)rebuildSections {
+    NSMutableArray *sections = [NSMutableArray array];
+    NSMutableArray *titles = [NSMutableArray array];
+    NSMutableArray *footers = [NSMutableArray array];
+    BOOL connected = ABStore.shared.isConnected;
+    BOOL demo = ABStore.shared.demoMode;
+    ABConfig *config = self.config;
+
+    // 服务器
+    NSMutableArray *server = [NSMutableArray array];
+    if (demo) {
+        [server addObject:[self row:@"connect" title:@"连接服务器" value:@"演示模式"
+                             symbol:@"server.rack" color:ABTheme.accentColor disclosure:YES]];
+        [server addObject:[self row:@"exitDemo" title:@"退出演示模式" value:nil
+                             symbol:@"xmark.circle" color:UIColor.systemGrayColor disclosure:NO]];
+    } else if (connected) {
+        NSURL *url = [NSURL URLWithString:ABStore.shared.serverURLString];
+        NSString *host = url.port
+            ? [NSString stringWithFormat:@"%@:%@", url.host, url.port] : url.host;
+        [server addObject:[self row:@"server" title:@"服务器" value:host
+                             symbol:@"server.rack" color:ABTheme.accentColor disclosure:YES]];
+        NSString *cacheValue = @"—";
+        if ([config.cacheState isEqualToString:@"fresh"]) cacheValue = @"新鲜";
+        else if ([config.cacheState isEqualToString:@"expired"]) cacheValue = @"已过期，下次访问自动刷新";
+        else if ([config.cacheState isEqualToString:@"missing"]) cacheValue = @"还没生成";
+        if (config.cacheGeneratedAt) {
+            cacheValue = [cacheValue stringByAppendingFormat:@" · %@",
+                          [ABTheme formatRelativeDate:config.cacheGeneratedAt]];
+        }
+        [server addObject:[self row:@"cache" title:@"源缓存" value:cacheValue
+                             symbol:@"clock.arrow.circlepath" color:UIColor.systemTealColor
+                         disclosure:NO]];
+        [server addObject:[self row:@"webAdmin" title:@"打开网页管理页" value:nil
+                             symbol:@"safari" color:UIColor.systemBlueColor disclosure:YES]];
+        [server addObject:[self row:@"disconnect" title:@"断开连接" value:nil
+                             symbol:@"link.badge.plus" color:UIColor.systemRedColor disclosure:NO]];
+    } else {
+        [server addObject:[self row:@"connect" title:@"连接服务器" value:@"未连接"
+                             symbol:@"server.rack" color:ABTheme.accentColor disclosure:YES]];
+    }
+    [sections addObject:server];
+    [titles addObject:@"服务器"];
+    [footers addObject:connected
+        ? @"管理密钥只保存在这台设备的钥匙串里。"
+        : @"连接你的 AltBridge 服务器后，这里会出现全部设置。"];
+
+    if (config) {
+        // 源设置
+        [sections addObject:@[
+            [self row:@"name" title:@"源名称" value:config.name
+               symbol:@"textformat" color:UIColor.systemIndigoColor disclosure:YES],
+            [self switchRow:@"prerelease" title:@"包含预发布版本"
+                     symbol:@"flask" color:UIColor.systemOrangeColor
+                         on:config.prerelease enabled:YES],
+            [self row:@"ttl" title:@"缓存刷新间隔" value:[self ttlLabel:config.ttl]
+               symbol:@"timer" color:UIColor.systemTealColor disclosure:YES],
+            [self row:@"refresh" title:@"立即刷新源" value:nil
+               symbol:@"arrow.clockwise" color:ABTheme.accentColor disclosure:NO],
+        ]];
+        [titles addObject:@"源设置"];
+        [footers addObject:@"包含预发布后，beta / alpha 版本也会出现在源里。刷新间隔是主源缓存多久重建一次。"];
+
+        // GitHub
+        NSString *tokenValue = config.tokenSet
+            ? [NSString stringWithFormat:@"%@ · %@",
+               [config.tokenSource isEqualToString:@"env"] ? @"环境变量" : @"已设置",
+               config.tokenHint ?: @""]
+            : @"未设置（匿名 60 次/小时）";
+        NSString *proxyValue = config.proxy.length > 0
+            ? ([NSURL URLWithString:config.proxy].host ?: config.proxy)
+            : @"直连";
+        [sections addObject:@[
+            [self row:@"token" title:@"GitHub Token" value:tokenValue
+               symbol:@"key.fill" color:UIColor.systemGrayColor disclosure:YES],
+            [self row:@"mirrors" title:@"GitHub 镜像加速" value:proxyValue
+               symbol:@"antenna.radiowaves.left.and.right" color:UIColor.systemGreenColor
+             disclosure:YES],
+            [self row:@"proxyTest" title:@"测速当前镜像" value:nil
+               symbol:@"speedometer" color:UIColor.systemGreenColor disclosure:NO],
+            [self switchRow:@"autoProxy" title:@"自动选择最快的镜像"
+                     symbol:@"wand.and.stars" color:UIColor.systemGreenColor
+                         on:config.autoProxy enabled:YES],
+            [self switchRow:@"proxyInSource" title:@"主源里也使用镜像地址"
+                     symbol:@"link" color:UIColor.systemGreenColor
+                         on:config.proxyInSource enabled:YES],
+        ]];
+        [titles addObject:@"GitHub"];
+        [footers addObject:@"Token 让服务端拉 GitHub 时不受匿名限额。镜像默认只加速服务端；打开最后一项后，源里的图标地址也会套镜像，适合客户端网络不通的环境。"];
+
+        // 备份
+        [sections addObject:@[
+            [self switchRow:@"backup" title:@"备份 IPA"
+                     symbol:@"externaldrive.fill" color:UIColor.systemPurpleColor
+                         on:config.backup enabled:config.backupAvailable],
+        ]];
+        [titles addObject:@"备份"];
+        [footers addObject:config.backupAvailable
+            ? @"打开后，有更新时服务器会把最新版 IPA 存到本地，每个应用保留 3 个版本。在「备份」页查看和下载。"
+            : @"仅 Docker / Node 版可用，当前服务器不支持本地备份。"];
+
+        // 描述本地化
+        NSString *llmValue = config.llmModel.length > 0
+            ? config.llmModel : @"未配置";
+        [sections addObject:@[
+            [self switchRow:@"localize" title:@"描述本地化（简体中文）"
+                     symbol:@"character.book.closed" color:UIColor.systemPinkColor
+                         on:config.localize enabled:YES],
+            [self row:@"llm" title:@"翻译模型" value:llmValue
+               symbol:@"sparkles" color:UIColor.systemPinkColor disclosure:YES],
+        ]];
+        [titles addObject:@"描述本地化"];
+        [footers addObject:@"只翻译英文为主的描述和更新日志，译文会缓存。用 OpenAI 兼容接口，支持 DeepSeek、OpenAI 或自建网关。"];
+    }
+
+    // 关于
+    NSString *version = [NSBundle.mainBundle
+        objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"1.0";
+    NSString *build = [NSBundle.mainBundle
+        objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"1";
+    [sections addObject:@[
+        [self row:@"about" title:@"AltBridge 客户端"
+            value:[NSString stringWithFormat:@"%@ (%@)", version, build]
+           symbol:@"info.circle" color:UIColor.systemGrayColor disclosure:NO],
+        [self row:@"github" title:@"AltBridge 项目主页" value:nil
+           symbol:@"chevron.left.forwardslash.chevron.right"
+            color:UIColor.labelColor disclosure:YES],
+    ]];
+    [titles addObject:@"关于"];
+    [footers addObject:@"AltBridge 把 GitHub Release 转成 AltStore / SideStore 应用源，跑在你自己的服务器上。这个 App 是它的原生管理端。"];
+
+    self.sections = sections;
+    self.sectionTitles = titles;
+    self.sectionFooters = footers;
+}
+
+#pragma mark - 保存
+
+- (void)saveBody:(NSDictionary *)body toast:(NSString *)toast {
+    if (ABStore.shared.demoMode) {
+        [ABToast show:@"演示模式下改动不会保存" inView:self.view];
+        self.config = ABDemoData.config;
+        [self rebuildSections];
+        [self.tableView reloadData];
+        return;
+    }
+    __weak typeof(self) weakSelf = self;
+    [ABAPIClient.shared saveConfig:body completion:^(ABConfig *config, NSError *error) {
+        if (error) {
+            [ABToast showError:error inView:weakSelf.view];
+            [weakSelf reloadData];
+            return;
+        }
+        weakSelf.config = config;
+        [weakSelf rebuildSections];
+        [weakSelf.tableView reloadData];
+        if (toast.length > 0) {
+            [ABTheme successHaptic];
+            [ABToast show:toast inView:weakSelf.view];
+        }
+    }];
+}
+
+#pragma mark - Table
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
+    return (NSInteger)self.sections.count;
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return (NSInteger)self.sections[section].count;
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    return self.sectionTitles[section];
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    return self.sectionFooters[section];
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView
+         cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    NSDictionary *row = self.sections[indexPath.section][indexPath.row];
+    if ([row[@"switch"] boolValue]) {
+        ABSwitchCell *cell = [ABSwitchCell new];
+        cell.contentConfiguration = [ABCells contentWithTitle:row[@"title"]
+                                                      subtitle:nil
+                                                        symbol:row[@"symbol"]
+                                                         color:row[@"color"]];
+        cell.toggle.on = [row[@"on"] boolValue];
+        cell.toggle.enabled = [row[@"enabled"] boolValue];
+        NSString *key = row[@"key"];
+        __weak typeof(self) weakSelf = self;
+        cell.onToggle = ^(BOOL isOn) { [weakSelf switchToggled:key isOn:isOn]; };
+        return cell;
+    }
+    UITableViewCell *cell = [ABCells valueCellWithTitle:row[@"title"]
+                                                  value:row[@"value"]
+                                                 symbol:row[@"symbol"]
+                                                  color:row[@"color"]
+                                             disclosure:[row[@"disclosure"] boolValue]];
+    if ([row[@"key"] isEqualToString:@"disconnect"]) {
+        UIListContentConfiguration *content =
+            (UIListContentConfiguration *)cell.contentConfiguration;
+        content.textProperties.color = UIColor.systemRedColor;
+        cell.contentConfiguration = content;
+    }
+    return cell;
+}
+
+- (void)switchToggled:(NSString *)key isOn:(BOOL)isOn {
+    // 先本地更新，保存失败会重新拉配置回滚
+    if ([key isEqualToString:@"prerelease"]) self.config.prerelease = isOn;
+    if ([key isEqualToString:@"autoProxy"]) self.config.autoProxy = isOn;
+    if ([key isEqualToString:@"proxyInSource"]) self.config.proxyInSource = isOn;
+    if ([key isEqualToString:@"backup"]) self.config.backup = isOn;
+    if ([key isEqualToString:@"localize"]) self.config.localize = isOn;
+    NSString *toast = nil;
+    if ([key isEqualToString:@"backup"] && isOn) toast = @"备份已打开，正在补备份现有应用";
+    if ([key isEqualToString:@"prerelease"]) toast = isOn ? @"将包含预发布版本" : @"只显示正式版";
+    [self saveBody:@{key: @(isOn)} toast:toast];
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    NSDictionary *row = self.sections[indexPath.section][indexPath.row];
+    NSString *key = row[@"key"];
+    if ([key isEqualToString:@"connect"] || [key isEqualToString:@"server"]) {
+        [self presentConnect];
+    } else if ([key isEqualToString:@"exitDemo"]) {
+        ABStore.shared.demoMode = NO;
+        [NSNotificationCenter.defaultCenter
+            postNotificationName:ABConnectionDidChangeNotification object:nil];
+    } else if ([key isEqualToString:@"disconnect"]) {
+        [self confirmDisconnect];
+    } else if ([key isEqualToString:@"webAdmin"]) {
+        [self openWebAdmin];
+    } else if ([key isEqualToString:@"name"]) {
+        [self editSourceName];
+    } else if ([key isEqualToString:@"ttl"]) {
+        [self editTTL];
+    } else if ([key isEqualToString:@"refresh"]) {
+        [self refreshSource];
+    } else if ([key isEqualToString:@"token"]) {
+        [self editToken];
+    } else if ([key isEqualToString:@"mirrors"]) {
+        [self openMirrors];
+    } else if ([key isEqualToString:@"proxyTest"]) {
+        [self testCurrentProxy];
+    } else if ([key isEqualToString:@"llm"]) {
+        [self editLLM];
+    } else if ([key isEqualToString:@"github"]) {
+        SFSafariViewController *safari = [[SFSafariViewController alloc]
+            initWithURL:[NSURL URLWithString:@"https://github.com/isSuperman/AltBridge"]];
+        safari.preferredControlTintColor = ABTheme.accentColor;
+        [self presentViewController:safari animated:YES completion:nil];
+    }
+}
+
+#pragma mark - 动作
+
+- (void)presentConnect {
+    ABConnectViewController *connect = [ABConnectViewController new];
+    UINavigationController *nav = [[UINavigationController alloc]
+        initWithRootViewController:connect];
+    [self presentViewController:nav animated:YES completion:nil];
+}
+
+- (void)confirmDisconnect {
+    __weak typeof(self) weakSelf = self;
+    [self ab_confirmTitle:@"断开连接？"
+                  message:@"服务器地址和管理密钥会从这台设备上移除，服务器上的配置不受影响。"
+              actionTitle:@"断开" destructive:YES handler:^{
+        [ABStore.shared disconnect];
+        [ABToast show:@"已断开" inView:weakSelf.view];
+    }];
+}
+
+- (void)openWebAdmin {
+    NSString *urlString = [ABStore.shared.serverURLString stringByAppendingString:@"/admin"];
+    NSURL *url = [NSURL URLWithString:urlString];
+    if (!url) return;
+    SFSafariViewController *safari = [[SFSafariViewController alloc] initWithURL:url];
+    safari.preferredControlTintColor = ABTheme.accentColor;
+    [self presentViewController:safari animated:YES completion:nil];
+}
+
+- (void)presentForm:(ABFormViewController *)form {
+    UINavigationController *nav = [[UINavigationController alloc]
+        initWithRootViewController:form];
+    if (nav.sheetPresentationController) {
+        nav.sheetPresentationController.detents =
+            @[UISheetPresentationControllerDetent.mediumDetent,
+              UISheetPresentationControllerDetent.largeDetent];
+        nav.sheetPresentationController.prefersGrabberVisible = YES;
+    }
+    [self presentViewController:nav animated:YES completion:nil];
+}
+
+- (void)editSourceName {
+    ABFormField *field = [ABFormField fieldWithKey:@"name" title:@"源名称"];
+    field.value = self.config.name;
+    field.placeholder = @"My Apps";
+    field.autocapitalization = YES;
+    field.footer = @"显示在 AltStore / SideStore 里的源标题。";
+    ABFormViewController *form = [ABFormViewController new];
+    form.formTitle = @"源名称";
+    form.fields = @[field];
+    __weak typeof(self) weakSelf = self;
+    __weak ABFormViewController *weakForm = form;
+    form.onSave = ^BOOL(NSDictionary<NSString *, NSString *> *values) {
+        NSString *name = [values[@"name"] stringByTrimmingCharactersInSet:
+                          NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (name.length == 0) {
+            [ABToast show:@"源名称不能为空" inView:weakForm.view];
+            return NO;
+        }
+        [weakSelf saveBody:@{@"name": name} toast:@"源名称已更新"];
+        return YES;
+    };
+    [self presentForm:form];
+}
+
+- (void)editTTL {
+    NSArray<NSNumber *> *options = @[@30, @60, @300, @600, @1800, @3600, @21600, @86400];
+    UIAlertController *sheet = [UIAlertController
+        alertControllerWithTitle:@"缓存刷新间隔"
+                         message:@"主源缓存多久重建一次。太短会频繁打 GitHub API，太长客户端看不到更新。"
+                  preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    for (NSNumber *option in options) {
+        NSString *title = [self ttlLabel:option.integerValue];
+        if (option.integerValue == self.config.ttl) {
+            title = [title stringByAppendingString:@"  ✓"];
+        }
+        [sheet addAction:[UIAlertAction actionWithTitle:title
+            style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+                [weakSelf saveBody:@{@"ttl": option}
+                             toast:[NSString stringWithFormat:@"刷新间隔已设为 %@",
+                                    [weakSelf ttlLabel:option.integerValue]]];
+            }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消"
+        style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = self.view;
+    sheet.popoverPresentationController.sourceRect =
+        CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1, 1);
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)refreshSource {
+    if (ABStore.shared.demoMode) {
+        [ABToast show:@"演示模式下没有服务器可刷新" inView:self.view];
+        return;
+    }
+    [ABToast show:@"正在让服务器重建源，可能需要一会儿…" inView:self.view];
+    __weak typeof(self) weakSelf = self;
+    [ABAPIClient.shared refreshSourceWithCompletion:^(ABSource *source, NSError *error) {
+        if (error) {
+            [ABToast showError:error inView:weakSelf.view];
+            return;
+        }
+        [ABTheme successHaptic];
+        [ABToast show:[NSString stringWithFormat:@"源已刷新，共 %lu 个应用",
+                       (unsigned long)source.apps.count] inView:weakSelf.view];
+        [weakSelf reloadData];
+    }];
+}
+
+- (void)editToken {
+    ABFormField *field = [ABFormField fieldWithKey:@"token" title:@"Token"];
+    field.placeholder = self.config.tokenSet
+        ? [NSString stringWithFormat:@"当前 %@，填新的替换", self.config.tokenHint ?: @""]
+        : @"ghp_…";
+    field.secure = YES;
+    field.footer = @"在 GitHub 设置里生成一个 Personal Access Token（不需要任何权限范围）。"
+                    @"留空保存会清除页面里设置的 Token，回退到环境变量或匿名。Token 只存在服务器上，不会回传。";
+    ABFormViewController *form = [ABFormViewController new];
+    form.formTitle = @"GitHub Token";
+    form.fields = @[field];
+    __weak typeof(self) weakSelf = self;
+    form.onSave = ^BOOL(NSDictionary<NSString *, NSString *> *values) {
+        NSString *token = [values[@"token"] stringByTrimmingCharactersInSet:
+                           NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        [weakSelf saveBody:@{@"token": token}
+                     toast:token.length > 0 ? @"Token 已保存" : @"Token 已清除"];
+        return YES;
+    };
+    [self presentForm:form];
+}
+
+- (void)openMirrors {
+    if (ABStore.shared.demoMode) {
+        [ABToast show:@"演示模式下没有镜像列表" inView:self.view];
+        return;
+    }
+    ABMirrorsViewController *mirrors = [ABMirrorsViewController new];
+    mirrors.currentProxy = self.config.proxy ?: @"";
+    __weak typeof(self) weakSelf = self;
+    mirrors.onSelectProxy = ^(NSString *proxy) {
+        weakSelf.config.proxy = proxy;
+        [weakSelf saveBody:@{@"proxy": proxy} toast:nil];
+    };
+    [self.navigationController pushViewController:mirrors animated:YES];
+}
+
+- (void)testCurrentProxy {
+    if (ABStore.shared.demoMode) {
+        [ABToast show:@"演示模式下无法测速" inView:self.view];
+        return;
+    }
+    [ABToast show:@"正在测速（真实拉一截 IPA 对比）…" inView:self.view];
+    __weak typeof(self) weakSelf = self;
+    [ABAPIClient.shared testProxy:self.config.proxy ?: @""
+        completion:^(NSDictionary *json, NSError *error) {
+            if (error) {
+                [ABToast showError:error inView:weakSelf.view];
+                return;
+            }
+            NSDictionary *direct = [json[@"direct"] isKindOfClass:NSDictionary.class]
+                ? json[@"direct"] : @{};
+            NSDictionary *proxied = [json[@"proxied"] isKindOfClass:NSDictionary.class]
+                ? json[@"proxied"] : nil;
+            NSString *verdict = @{
+                @"faster": @"镜像更快，建议启用",
+                @"slower": @"镜像更慢，建议保持直连",
+                @"similar": @"速度差不多",
+                @"mirror-failed": @"镜像不可用，已自动回退直连",
+                @"mirror-only": @"直连失败，镜像可用",
+            }[json[@"verdict"]] ?: @"测速完成";
+            NSMutableArray *lines = [NSMutableArray array];
+            [lines addObject:[NSString stringWithFormat:@"直连：%@",
+                [direct[@"ok"] boolValue]
+                    ? [NSString stringWithFormat:@"%ld ms", (long)[direct[@"ms"] integerValue]]
+                    : @"失败"]];
+            if (proxied) {
+                [lines addObject:[NSString stringWithFormat:@"镜像：%@",
+                    [proxied[@"ok"] boolValue]
+                        ? [NSString stringWithFormat:@"%ld ms", (long)[proxied[@"ms"] integerValue]]
+                        : @"失败"]];
+            } else {
+                [lines addObject:@"当前是直连，没有镜像可测。先到镜像列表里选一个。"];
+            }
+            UIAlertController *alert = [UIAlertController
+                alertControllerWithTitle:verdict
+                                 message:[lines componentsJoinedByString:@"\n"]
+                          preferredStyle:UIAlertControllerStyleAlert];
+            [alert addAction:[UIAlertAction actionWithTitle:@"好"
+                style:UIAlertActionStyleDefault handler:nil]];
+            [weakSelf presentViewController:alert animated:YES completion:nil];
+        }];
+}
+
+- (void)editLLM {
+    ABFormField *base = [ABFormField fieldWithKey:@"baseURL" title:@"接口地址"];
+    base.value = self.config.llmBaseURL;
+    base.placeholder = @"https://api.deepseek.com";
+    base.keyboardType = UIKeyboardTypeURL;
+    ABFormField *model = [ABFormField fieldWithKey:@"model" title:@"模型"];
+    model.value = self.config.llmModel;
+    model.placeholder = @"deepseek-flash";
+    ABFormField *apiKey = [ABFormField fieldWithKey:@"apiKey" title:@"API Key"];
+    apiKey.secure = YES;
+    apiKey.placeholder = self.config.llmAPIKeySet
+        ? [NSString stringWithFormat:@"当前 %@，留空不改", self.config.llmAPIKeyHint ?: @""]
+        : @"sk-…";
+    apiKey.footer = @"API Key 留空表示不修改；填一个空格再保存表示清除。Key 只存在服务器上，不会回传。";
+
+    ABFormViewController *form = [ABFormViewController new];
+    form.formTitle = @"翻译模型";
+    form.fields = @[base, model, apiKey];
+    form.presets = @[
+        @{@"title": @"DeepSeek",
+          @"values": @{@"baseURL": @"https://api.deepseek.com", @"model": @"deepseek-flash"}},
+        @{@"title": @"OpenAI",
+          @"values": @{@"baseURL": @"https://api.openai.com/v1", @"model": @"gpt-4o-mini"}},
+    ];
+    __weak typeof(self) weakSelf = self;
+    form.onSave = ^BOOL(NSDictionary<NSString *, NSString *> *values) {
+        NSMutableDictionary *llm = [NSMutableDictionary dictionary];
+        llm[@"baseURL"] = [values[@"baseURL"] stringByTrimmingCharactersInSet:
+                           NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        llm[@"model"] = [values[@"model"] stringByTrimmingCharactersInSet:
+                         NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        NSString *key = values[@"apiKey"];
+        // 和服务端约定一致：不传 apiKey = 不改，传空字符串 = 清除。
+        // 表单里留空 = 不改；填了内容（含空格）才传，空格会被服务端 trim 成清除。
+        if (key.length > 0) {
+            llm[@"apiKey"] = [key stringByTrimmingCharactersInSet:
+                              NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        }
+        [weakSelf saveBody:@{@"llm": llm} toast:@"翻译模型已保存"];
+        return YES;
+    };
+    [self presentForm:form];
+}
+
+@end

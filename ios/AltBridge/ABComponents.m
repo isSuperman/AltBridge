@@ -1,0 +1,257 @@
+#import "ABComponents.h"
+
+@interface ABAppCell ()
+@property (nonatomic, strong) ABIconView *iconView;
+@property (nonatomic, strong) UILabel *nameLabel;
+@property (nonatomic, strong) UILabel *subtitleLabel;
+@property (nonatomic, strong) UILabel *metaLabel;
+@property (nonatomic, strong) UILabel *versionPill;
+@end
+
+@implementation ABAppCell
+
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier {
+    self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
+    if (!self) return nil;
+    self.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+
+    _iconView = [ABIconView new];
+    _iconView.translatesAutoresizingMaskIntoConstraints = NO;
+
+    _nameLabel = [UILabel new];
+    _nameLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
+    _nameLabel.adjustsFontForContentSizeCategory = YES;
+    _nameLabel.numberOfLines = 1;
+
+    _subtitleLabel = [UILabel new];
+    _subtitleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
+    _subtitleLabel.textColor = UIColor.secondaryLabelColor;
+    _subtitleLabel.adjustsFontForContentSizeCategory = YES;
+    _subtitleLabel.numberOfLines = 1;
+
+    _metaLabel = [UILabel new];
+    _metaLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
+    _metaLabel.textColor = UIColor.tertiaryLabelColor;
+    _metaLabel.adjustsFontForContentSizeCategory = YES;
+    _metaLabel.numberOfLines = 1;
+
+    UIStackView *stack = [[UIStackView alloc]
+        initWithArrangedSubviews:@[_nameLabel, _subtitleLabel, _metaLabel]];
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = 2;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+
+    [self.contentView addSubview:_iconView];
+    [self.contentView addSubview:stack];
+    [NSLayoutConstraint activateConstraints:@[
+        [_iconView.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16],
+        [_iconView.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
+        [_iconView.widthAnchor constraintEqualToConstant:56],
+        [_iconView.heightAnchor constraintEqualToConstant:56],
+        [_iconView.topAnchor constraintGreaterThanOrEqualToAnchor:self.contentView.topAnchor constant:10],
+        [_iconView.bottomAnchor constraintLessThanOrEqualToAnchor:self.contentView.bottomAnchor constant:-10],
+        [stack.leadingAnchor constraintEqualToAnchor:_iconView.trailingAnchor constant:14],
+        [stack.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-8],
+        [stack.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
+        [stack.topAnchor constraintGreaterThanOrEqualToAnchor:self.contentView.topAnchor constant:10],
+        [stack.bottomAnchor constraintLessThanOrEqualToAnchor:self.contentView.bottomAnchor constant:-10],
+    ]];
+    return self;
+}
+
+- (void)configureWithApp:(ABSourceApp *)app {
+    self.nameLabel.text = app.name;
+    NSString *subtitle = app.subtitle.length > 0 ? app.subtitle : app.developerName;
+    self.subtitleLabel.text = subtitle;
+    self.subtitleLabel.hidden = subtitle.length == 0;
+
+    ABAppVersion *version = app.latestVersion;
+    NSMutableArray *meta = [NSMutableArray array];
+    if (version) {
+        [meta addObject:[NSString stringWithFormat:@"v%@", version.displayVersion]];
+        if (version.size > 0) [meta addObject:[ABTheme formatBytes:version.size]];
+        if (version.date) [meta addObject:[ABTheme formatRelativeDate:version.date]];
+    }
+    if (app.versions.count > 1) {
+        [meta addObject:[NSString stringWithFormat:@"%lu 个版本", (unsigned long)app.versions.count]];
+    }
+    self.metaLabel.text = [meta componentsJoinedByString:@"  ·  "];
+    self.metaLabel.hidden = meta.count == 0;
+
+    NSURL *iconURL = app.iconURL.length > 0 ? [NSURL URLWithString:app.iconURL] : nil;
+    [self.iconView setIconURL:iconURL name:app.name tintHex:app.tintColor];
+    self.accessibilityLabel = [NSString stringWithFormat:@"%@，%@，%@",
+        app.name, subtitle ?: @"", self.metaLabel.text ?: @""];
+}
+
+@end
+
+@interface ABRepoCell ()
+@property (nonatomic, strong) ABIconView *iconView;
+@property (nonatomic, strong) UILabel *repoLabel;
+@property (nonatomic, strong) UILabel *ownerLabel;
+@property (nonatomic, strong) UILabel *hiddenBadge;
+@end
+
+@implementation ABRepoCell
+
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier {
+    self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
+    if (!self) return nil;
+
+    _iconView = [ABIconView new];
+    _iconView.translatesAutoresizingMaskIntoConstraints = NO;
+    _iconView.layer.cornerRadius = 20; // 头像是圆的，和应用图标区分
+
+    _repoLabel = [UILabel new];
+    _repoLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    _repoLabel.adjustsFontForContentSizeCategory = YES;
+
+    _ownerLabel = [UILabel new];
+    _ownerLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
+    _ownerLabel.textColor = UIColor.secondaryLabelColor;
+    _ownerLabel.adjustsFontForContentSizeCategory = YES;
+
+    UIStackView *stack = [[UIStackView alloc]
+        initWithArrangedSubviews:@[_repoLabel, _ownerLabel]];
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = 1;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+
+    _hiddenBadge = [UILabel new];
+    _hiddenBadge.text = @"已隐藏";
+    _hiddenBadge.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption2];
+    _hiddenBadge.textColor = UIColor.secondaryLabelColor;
+    _hiddenBadge.backgroundColor = UIColor.secondarySystemFillColor;
+    _hiddenBadge.layer.cornerRadius = 8;
+    _hiddenBadge.layer.cornerCurve = kCACornerCurveContinuous;
+    _hiddenBadge.clipsToBounds = YES;
+    _hiddenBadge.textAlignment = NSTextAlignmentCenter;
+    _hiddenBadge.translatesAutoresizingMaskIntoConstraints = NO;
+
+    [self.contentView addSubview:_iconView];
+    [self.contentView addSubview:stack];
+    [self.contentView addSubview:_hiddenBadge];
+    [NSLayoutConstraint activateConstraints:@[
+        [_iconView.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16],
+        [_iconView.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
+        [_iconView.widthAnchor constraintEqualToConstant:40],
+        [_iconView.heightAnchor constraintEqualToConstant:40],
+        [_iconView.topAnchor constraintGreaterThanOrEqualToAnchor:self.contentView.topAnchor constant:8],
+        [_iconView.bottomAnchor constraintLessThanOrEqualToAnchor:self.contentView.bottomAnchor constant:-8],
+        [stack.leadingAnchor constraintEqualToAnchor:_iconView.trailingAnchor constant:12],
+        [stack.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
+        [_hiddenBadge.leadingAnchor constraintGreaterThanOrEqualToAnchor:stack.trailingAnchor constant:8],
+        [_hiddenBadge.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-16],
+        [_hiddenBadge.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
+        [_hiddenBadge.widthAnchor constraintEqualToConstant:52],
+        [_hiddenBadge.heightAnchor constraintEqualToConstant:22],
+    ]];
+    return self;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    self.iconView.layer.cornerRadius = 20;
+}
+
+- (void)configureWithRepo:(NSString *)repo hidden:(BOOL)hidden {
+    NSArray<NSString *> *parts = [repo componentsSeparatedByString:@"/"];
+    NSString *owner = parts.count > 0 ? parts[0] : repo;
+    NSString *name = parts.count > 1 ? parts[1] : repo;
+    self.repoLabel.text = name;
+    self.ownerLabel.text = owner;
+    self.hiddenBadge.hidden = !hidden;
+    self.repoLabel.textColor = hidden ? UIColor.secondaryLabelColor : UIColor.labelColor;
+    NSURL *avatar = [NSURL URLWithString:
+        [NSString stringWithFormat:@"https://github.com/%@.png?size=96", owner]];
+    [self.iconView setIconURL:avatar name:owner tintHex:nil];
+    self.accessibilityLabel = hidden
+        ? [NSString stringWithFormat:@"%@，已隐藏", repo] : repo;
+}
+
+@end
+
+@implementation ABCells
+
+/// 设置页那种彩色圆角底 + 白色 SF Symbol，自己画一张图最稳妥
++ (UIImage *)badgeImageWithSymbol:(NSString *)symbol color:(UIColor *)color {
+    static NSCache<NSString *, UIImage *> *cache;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ cache = [NSCache new]; });
+    NSString *key = [NSString stringWithFormat:@"%@-%@", symbol, color];
+    UIImage *cached = [cache objectForKey:key];
+    if (cached) return cached;
+
+    CGSize size = CGSizeMake(30, 30);
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size];
+    UIImage *image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+        UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, 30, 30)
+                                                        cornerRadius:7];
+        [color setFill];
+        [path fill];
+        UIImage *glyph = [[ABTheme symbol:symbol pointSize:15 weight:UIImageSymbolWeightSemibold]
+            imageWithTintColor:UIColor.whiteColor renderingMode:UIImageRenderingModeAlwaysOriginal];
+        CGSize glyphSize = glyph.size;
+        [glyph drawInRect:CGRectMake((30 - glyphSize.width) / 2,
+                                     (30 - glyphSize.height) / 2,
+                                     glyphSize.width, glyphSize.height)];
+    }];
+    [cache setObject:image forKey:key];
+    return image;
+}
+
++ (UIListContentConfiguration *)contentWithTitle:(NSString *)title
+                                       subtitle:(NSString *)subtitle
+                                         symbol:(NSString *)symbol
+                                          color:(UIColor *)color {
+    UIListContentConfiguration *content = [UIListContentConfiguration cellConfiguration];
+    content.text = title;
+    content.secondaryText = subtitle;
+    content.image = [self badgeImageWithSymbol:symbol color:color];
+    content.imageProperties.reservedLayoutSize = CGSizeMake(30, 30);
+    content.imageProperties.maximumSize = CGSizeMake(30, 30);
+    content.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(10, 16, 10, 16);
+    return content;
+}
+
++ (UITableViewCell *)valueCellWithTitle:(NSString *)title
+                                  value:(NSString *)value
+                                 symbol:(NSString *)symbol
+                                  color:(UIColor *)color
+                             disclosure:(BOOL)disclosure {
+    UITableViewCell *cell = [UITableViewCell new];
+    UIListContentConfiguration *content =
+        [self contentWithTitle:title subtitle:nil symbol:symbol color:color];
+    cell.contentConfiguration = content;
+    if (value.length > 0) {
+        UILabel *valueLabel = [UILabel new];
+        valueLabel.text = value;
+        valueLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+        valueLabel.textColor = UIColor.secondaryLabelColor;
+        valueLabel.adjustsFontForContentSizeCategory = YES;
+        [valueLabel sizeToFit];
+        cell.accessoryView = valueLabel;
+    }
+    cell.accessoryType = disclosure ? UITableViewCellAccessoryDisclosureIndicator
+                                    : UITableViewCellAccessoryNone;
+    if (value.length > 0 && disclosure) {
+        // 值 + 箭头同时出现时，自己拼一个 accessoryView
+        UILabel *valueLabel = (UILabel *)cell.accessoryView;
+        UIImageView *chevron = [[UIImageView alloc] initWithImage:
+            [ABTheme symbol:@"chevron.right" pointSize:13 weight:UIImageSymbolWeightSemibold]];
+        chevron.tintColor = UIColor.tertiaryLabelColor;
+        chevron.contentMode = UIViewContentModeCenter;
+        UIStackView *stack = [[UIStackView alloc]
+            initWithArrangedSubviews:@[valueLabel, chevron]];
+        stack.axis = UILayoutConstraintAxisHorizontal;
+        stack.spacing = 6;
+        stack.alignment = UIStackViewAlignmentCenter;
+        [stack sizeToFit];
+        cell.accessoryView = stack;
+        cell.accessoryType = UITableViewCellAccessoryNone;
+    }
+    return cell;
+}
+
+@end
