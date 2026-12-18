@@ -167,6 +167,14 @@
         [server addObject:[self row:@"cache" title:@"源缓存" value:cacheValue
                              symbol:@"clock.arrow.circlepath" color:UIColor.systemTealColor
                          disclosure:NO]];
+        NSString *versionValue = config.serverVersion.length > 0
+            ? [NSString stringWithFormat:@"v%@", config.serverVersion] : @"未知（服务端较旧）";
+        if (config.buildTime.length > 0) {
+            versionValue = [versionValue stringByAppendingFormat:@" · 构建于 %@",
+                [config.buildTime substringToIndex:MIN((NSUInteger)10, config.buildTime.length)]];
+        }
+        [server addObject:[self row:@"serverVersion" title:@"服务端版本" value:versionValue
+                             symbol:@"info.circle" color:UIColor.systemIndigoColor disclosure:NO]];
         [server addObject:[self row:@"webAdmin" title:@"打开网页管理页" value:nil
                              symbol:@"safari" color:UIColor.systemBlueColor disclosure:YES]];
         [server addObject:[self row:@"disconnect" title:@"断开连接" value:nil
@@ -176,7 +184,7 @@
                              symbol:@"server.rack" color:ABTheme.accentColor disclosure:YES]];
     }
     [sections addObject:server];
-    [titles addObject:@"服务器"];
+    [titles addObject:@""];
     [footers addObject:connected
         ? @"管理密钥只保存在这台设备的钥匙串里。"
         : @"连接你的 AltBridge 源服务端后，这里管理它的全部配置。"];

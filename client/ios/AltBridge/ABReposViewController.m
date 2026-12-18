@@ -19,6 +19,7 @@ typedef NS_ENUM(NSInteger, ABReposSection) {
 @property (nonatomic, strong, nullable) NSError *loadError;
 @property (nonatomic, assign) BOOL loading;
 @property (nonatomic, assign) BOOL saving;
+@property (nonatomic, strong, nullable) NSDictionary<NSString *, ABSourceApp *> *appsByRepo;
 @end
 
 @implementation ABReposViewController
@@ -103,6 +104,26 @@ typedef NS_ENUM(NSInteger, ABReposSection) {
         }
         [weakSelf.tableView reloadData];
         [weakSelf updateEmptyState];
+    }];
+    // 顺带拉源数据，把仓库和源里的应用对应起来（图标/名称/版本）
+    [ABAPIClient.shared fetchSourceForceRefresh:NO
+        completion:^(ABSource *source, NSError *error) {
+        if (!source) return;
+        NSMutableDictionary *map = [NSMutableDictionary dictionary];
+        for (ABSourceApp *app in source.apps) {
+            NSString *url = app.sourceURL ?: @"";
+            NSRange range = [url rangeOfString:@"github.com/"];
+            if (range.location == NSNotFound) continue;
+            NSString *repo = [url substringFromIndex:range.location + range.length];
+            repo = [repo componentsSeparatedByString:@"?"].firstObject;
+            repo = [repo stringByTrimmingCharactersInSet:
+                    [NSCharacterSet characterSetWithCharactersInString:@"/"]];
+            NSArray *parts = [repo componentsSeparatedByString:@"/"];
+            if (parts.count >= 2)
+                map[[NSString stringWithFormat:@"%@/%@", parts[0], parts[1]]] = app;
+        }
+        weakSelf.appsByRepo = map;
+        [weakSelf.tableView reloadData];
     }];
 }
 
@@ -385,7 +406,8 @@ typedef NS_ENUM(NSInteger, ABReposSection) {
                                                                forIndexPath:indexPath];
             NSString *repo = self.config.watch[indexPath.row];
             [cell configureWithRepo:repo
-                             hidden:[self.config.exclude containsObject:repo]];
+                             hidden:[self.config.exclude containsObject:repo]
+                                app:self.appsByRepo[repo]];
             cell.showsReorderControl = YES;
             return cell;
         }

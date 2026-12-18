@@ -25,6 +25,7 @@ fi
   --alias:node:child_process=./stubs/empty-child_process.mjs \
   --define:process.env.NODE_ENV='"production"' \
   --outfile=worker.bundle.js \
+  --define:__BUILD_TIME__="\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"" \
   --log-level=warning
 
 wc -c worker.bundle.js

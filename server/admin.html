@@ -346,7 +346,7 @@ nav.seg button.on{background:var(--accent-soft);color:var(--accent);font-weight:
 }
 .wrap{max-width:860px;padding:0 20px}
 header.top{border-bottom:0;background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none}
-header.top .wrap{margin-top:14px;padding:12px 16px;border-radius:22px;
+header.top .wrap{margin-top:14px;padding:14px 16px;border-radius:24px;
   background:color-mix(in srgb,var(--card) 82%,transparent);
   backdrop-filter:saturate(170%) blur(18px);-webkit-backdrop-filter:saturate(170%) blur(18px);
   border:1px solid color-mix(in srgb,var(--line) 70%,transparent);box-shadow:var(--shadow)}
@@ -354,8 +354,8 @@ header.top .wrap{margin-top:14px;padding:12px 16px;border-radius:22px;
 .brand{display:flex;flex-direction:column;line-height:1.2}
 .brand .title{font-size:17px;font-weight:750;letter-spacing:-.2px}
 .brand-sub{font-size:11.5px;color:var(--muted);letter-spacing:.4px}
-nav.seg{padding:12px 0 2px;gap:6px}
-nav.seg button{padding:10px 6px;border-radius:14px;font-size:13.5px}
+nav.seg{padding:4px;gap:4px;width:100%;margin-top:12px;border-radius:16px;background:color-mix(in srgb,var(--card-2) 72%,transparent);border:1px solid color-mix(in srgb,var(--line) 55%,transparent)}
+nav.seg button{padding:9px 6px;border-radius:12px;font-size:13.5px;background:transparent}
 nav.seg button.on{color:#fff;background:linear-gradient(120deg,var(--violet),var(--accent) 55%,var(--cyan));
   box-shadow:0 8px 20px -8px rgba(31,111,235,.65);font-weight:650}
 .card,details.group{border-radius:var(--r);backdrop-filter:saturate(150%) blur(10px);
@@ -370,7 +370,7 @@ input,textarea{border-radius:12px;background:color-mix(in srgb,var(--card) 70%,t
 .section-title svg{width:18px;height:18px;color:var(--accent)}
 .chip{padding:5px 11px;font-size:12.5px;background:color-mix(in srgb,var(--card) 65%,transparent)}
 /* 仪表盘 */
-.dash{position:relative;overflow:hidden;border-radius:24px;padding:22px;margin-bottom:16px;color:#fff;
+.dash{position:relative;overflow:hidden;border-radius:24px;padding:22px;margin:12px 0 16px;color:#fff;
   background:linear-gradient(125deg,#4a46c8 0%,#1f6feb 52%,#00a9e0 115%);
   box-shadow:0 24px 50px -20px rgba(31,80,220,.65)}
 .dash::after{content:'';position:absolute;inset:0;pointer-events:none;
@@ -1004,6 +1004,8 @@ async function load(quiet) {
     state.iconUploaded = !!j.iconUploaded;
     state.prerelease = !!j.prerelease;
     state.sort = j.sort === 'added' ? 'added' : 'name';
+    state.serverVersion = j.serverVersion || '';
+    state.buildTime = j.buildTime || '';
     state.backup = !!j.backup;
     state.autoProxy = !!j.autoProxy;
     state.proxyInSource = !!j.proxyInSource;
@@ -1051,6 +1053,8 @@ async function save(note) {
     state.iconUploaded = !!j.iconUploaded;
     state.prerelease = !!j.prerelease;
     state.sort = j.sort === 'added' ? 'added' : 'name';
+    state.serverVersion = j.serverVersion || '';
+    state.buildTime = j.buildTime || '';
     state.backup = !!j.backup;
     state.autoProxy = !!j.autoProxy;
     state.proxyInSource = !!j.proxyInSource;
@@ -2047,6 +2051,7 @@ function renderSummary() {
   } else if (c.state === 'missing') {
     bits.push(`<span class="chip warn">还没有缓存</span>`);
   }
+  if (state.serverVersion) bits.push(`<span class="chip">服务端 v${escapeHtml(state.serverVersion)}${state.buildTime ? ' · 构建于 ' + escapeHtml(new Date(state.buildTime).toLocaleString('zh-CN', { hour12: false })) : ''}</span>`);
   bits.push(`<span class="chip">${state.proxy ? '镜像：' + escapeHtml(state.proxy) + (state.proxyInSource ? '（主源也用）' : '') : '直连'}</span>`);
 
   const cls = warns.length ? 'warn' : 'ok';

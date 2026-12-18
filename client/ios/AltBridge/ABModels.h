@@ -56,7 +56,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy) NSString *icon;   // 源图标地址，空 = 服务端默认图标 /icon.png
 @property (nonatomic, assign) BOOL iconUploaded; // 是否有本地上传的源图标
 @property (nonatomic, assign) BOOL prerelease;
-@property (nonatomic, copy) NSString *sort; // name=按名称升序 / added=按添加时间
+@property (nonatomic, copy) NSString *sort;
+@property (nonatomic, copy, nullable) NSString *serverVersion;
+@property (nonatomic, copy, nullable) NSString *buildTime; // name=按名称升序 / added=按添加时间
 @property (nonatomic, assign) BOOL backup;
 @property (nonatomic, assign) BOOL backupAvailable;
 @property (nonatomic, copy, nullable) NSString *backupRoot;

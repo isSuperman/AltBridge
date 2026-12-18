@@ -12,6 +12,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// 仓库行：owner 头像 + owner/repo + 状态徽标
 @interface ABRepoCell : UITableViewCell
 - (void)configureWithRepo:(NSString *)repo hidden:(BOOL)hidden;
+- (void)configureWithRepo:(NSString *)repo hidden:(BOOL)hidden app:(nullable ABSourceApp *)app;
 @end
 
 /// 带 SF Symbol 彩色底的设置行内容配置

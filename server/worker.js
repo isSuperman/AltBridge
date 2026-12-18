@@ -4,6 +4,7 @@ import { fetchFeed, mergeFeeds } from './src/feeds.mjs';
 import { parseImport } from './src/parse.mjs';
 import { normalizePrefix, benchMirror } from './src/proxy.mjs';
 import { ADMIN_HTML, ADMIN_VERSION } from './src/admin.mjs';
+import { SERVER_VERSION, BUILD_TIME } from './src/version.mjs';
 import { getBackup, setBackup, getAutoProxy, setAutoProxy, getProxyInSource, setProxyInSource, getLocalize, setLocalize, getLlm, setLlm, getLlmStatus } from './src/watch.mjs';
 import { localizeApps } from './src/localize.mjs';
 import { fetchMirrorList, getMirrorHealth } from './src/mirrors.mjs';
@@ -941,6 +942,7 @@ export default {
       }
       return new Response(JSON.stringify({
         op, watch, exclude, feeds, proxy, ttl, name: sourceName, icon: sourceIcon, sort: sortMode,
+        serverVersion: SERVER_VERSION, buildTime: BUILD_TIME,
         iconUploaded: !!(await getUploadedIcon(env)),
         iconUpdatedAt: (await getUploadedIcon(env))?.updatedAt || 0, prerelease,
         token: await getTokenStatus(env),

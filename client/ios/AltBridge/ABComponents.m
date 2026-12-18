@@ -67,17 +67,31 @@
     self.subtitleLabel.hidden = subtitle.length == 0;
 
     ABAppVersion *version = app.latestVersion;
-    NSMutableArray *meta = [NSMutableArray array];
+    NSMutableAttributedString *meta = [NSMutableAttributedString new];
+    UIFont *metaFont = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
     if (version) {
-        [meta addObject:[NSString stringWithFormat:@"v%@", version.displayVersion]];
-        if (version.size > 0) [meta addObject:[ABTheme formatBytes:version.size]];
-        if (version.date) [meta addObject:[ABTheme formatRelativeDate:version.date]];
+        [meta appendAttributedString:[[NSAttributedString alloc]
+            initWithString:[NSString stringWithFormat:@"v%@", version.displayVersion]
+                attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:metaFont.pointSize
+                                                                     weight:UIFontWeightSemibold],
+                             NSForegroundColorAttributeName: ABTheme.accentColor}]];
+        NSMutableArray *rest = [NSMutableArray array];
+        if (version.date) [rest addObject:[ABTheme formatRelativeDate:version.date]];
+        if (version.size > 0) [rest addObject:[ABTheme formatBytes:version.size]];
+        if (version.minOSVersion.length > 0)
+            [rest addObject:[NSString stringWithFormat:@"iOS %@+", version.minOSVersion]];
+        if (app.versions.count > 1)
+            [rest addObject:[NSString stringWithFormat:@"%lu 个版本", (unsigned long)app.versions.count]];
+        if (rest.count > 0) {
+            [meta appendAttributedString:[[NSAttributedString alloc]
+                initWithString:[@"  ·  " stringByAppendingString:
+                                [rest componentsJoinedByString:@"  ·  "]]
+                    attributes:@{NSFontAttributeName: metaFont,
+                                 NSForegroundColorAttributeName: UIColor.tertiaryLabelColor}]];
+        }
     }
-    if (app.versions.count > 1) {
-        [meta addObject:[NSString stringWithFormat:@"%lu 个版本", (unsigned long)app.versions.count]];
-    }
-    self.metaLabel.text = [meta componentsJoinedByString:@"  ·  "];
-    self.metaLabel.hidden = meta.count == 0;
+    self.metaLabel.attributedText = meta;
+    self.metaLabel.hidden = meta.length == 0;
 
     NSURL *iconURL = app.iconURL.length > 0 ? [NSURL URLWithString:app.iconURL] : nil;
     [self.iconView setIconURL:iconURL name:app.name tintHex:app.tintColor];
@@ -91,6 +105,7 @@
 @property (nonatomic, strong) ABIconView *iconView;
 @property (nonatomic, strong) UILabel *repoLabel;
 @property (nonatomic, strong) UILabel *ownerLabel;
+@property (nonatomic, strong) UILabel *metaLabel;
 @property (nonatomic, strong) UILabel *hiddenBadge;
 @end
 
@@ -105,16 +120,23 @@
     _iconView.layer.cornerRadius = 20; // 头像是圆的，和应用图标区分
 
     _repoLabel = [UILabel new];
-    _repoLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    _repoLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
     _repoLabel.adjustsFontForContentSizeCategory = YES;
 
     _ownerLabel = [UILabel new];
-    _ownerLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
+    _ownerLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
     _ownerLabel.textColor = UIColor.secondaryLabelColor;
     _ownerLabel.adjustsFontForContentSizeCategory = YES;
+    _ownerLabel.numberOfLines = 1;
+
+    _metaLabel = [UILabel new];
+    _metaLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
+    _metaLabel.textColor = UIColor.tertiaryLabelColor;
+    _metaLabel.adjustsFontForContentSizeCategory = YES;
+    _metaLabel.numberOfLines = 1;
 
     UIStackView *stack = [[UIStackView alloc]
-        initWithArrangedSubviews:@[_repoLabel, _ownerLabel]];
+        initWithArrangedSubviews:@[_repoLabel, _ownerLabel, _metaLabel]];
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = 1;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -136,8 +158,8 @@
     [NSLayoutConstraint activateConstraints:@[
         [_iconView.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16],
         [_iconView.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
-        [_iconView.widthAnchor constraintEqualToConstant:40],
-        [_iconView.heightAnchor constraintEqualToConstant:40],
+        [_iconView.widthAnchor constraintEqualToConstant:48],
+        [_iconView.heightAnchor constraintEqualToConstant:48],
         [_iconView.topAnchor constraintGreaterThanOrEqualToAnchor:self.contentView.topAnchor constant:8],
         [_iconView.bottomAnchor constraintLessThanOrEqualToAnchor:self.contentView.bottomAnchor constant:-8],
         [stack.leadingAnchor constraintEqualToAnchor:_iconView.trailingAnchor constant:12],
@@ -153,20 +175,45 @@
 
 - (void)layoutSubviews {
     [super layoutSubviews];
-    self.iconView.layer.cornerRadius = 20;
+    self.iconView.layer.cornerRadius = 12;
 }
 
 - (void)configureWithRepo:(NSString *)repo hidden:(BOOL)hidden {
+    [self configureWithRepo:repo hidden:hidden app:nil];
+}
+
+- (void)configureWithRepo:(NSString *)repo hidden:(BOOL)hidden app:(ABSourceApp *)app {
     NSArray<NSString *> *parts = [repo componentsSeparatedByString:@"/"];
     NSString *owner = parts.count > 0 ? parts[0] : repo;
     NSString *name = parts.count > 1 ? parts[1] : repo;
-    self.repoLabel.text = name;
-    self.ownerLabel.text = owner;
     self.hiddenBadge.hidden = !hidden;
+    if (app) {
+        // 主：应用名；次：副标题/开发者；弱：仓库 · 版本 · 大小
+        self.repoLabel.text = app.name;
+        NSString *sub = app.subtitle.length > 0 ? app.subtitle : app.developerName;
+        self.ownerLabel.text = sub;
+        self.ownerLabel.hidden = sub.length == 0;
+        NSMutableArray *meta = [NSMutableArray arrayWithObject:repo];
+        if (app.latestVersion) {
+            [meta addObject:[NSString stringWithFormat:@"v%@", app.latestVersion.displayVersion]];
+            if (app.latestVersion.size > 0)
+                [meta addObject:[ABTheme formatBytes:app.latestVersion.size]];
+        }
+        self.metaLabel.text = [meta componentsJoinedByString:@"  ·  "];
+        self.metaLabel.hidden = NO;
+        NSURL *icon = app.iconURL.length > 0 ? [NSURL URLWithString:app.iconURL] : nil;
+        [self.iconView setIconURL:icon name:app.name tintHex:app.tintColor];
+    } else {
+        self.repoLabel.text = name;
+        self.ownerLabel.text = owner;
+        self.ownerLabel.hidden = NO;
+        self.metaLabel.text = hidden ? @"已隐藏，不在源里" : @"源里暂未生成应用";
+        self.metaLabel.hidden = NO;
+        NSURL *avatar = [NSURL URLWithString:
+            [NSString stringWithFormat:@"https://github.com/%@.png?size=96", owner]];
+        [self.iconView setIconURL:avatar name:owner tintHex:nil];
+    }
     self.repoLabel.textColor = hidden ? UIColor.secondaryLabelColor : UIColor.labelColor;
-    NSURL *avatar = [NSURL URLWithString:
-        [NSString stringWithFormat:@"https://github.com/%@.png?size=96", owner]];
-    [self.iconView setIconURL:avatar name:owner tintHex:nil];
     self.accessibilityLabel = hidden
         ? [NSString stringWithFormat:@"%@，已隐藏", repo] : repo;
 }

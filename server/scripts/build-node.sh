@@ -26,6 +26,7 @@ fi
   --main-fields=module,main \
   --banner:js="import{createRequire}from'node:module';const require=createRequire(import.meta.url);" \
   --outfile=altbridge.mjs \
+  --define:__BUILD_TIME__="\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"" \
   --log-level=warning
 
 node --check altbridge.mjs
