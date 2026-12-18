@@ -232,7 +232,7 @@
     UIListContentConfiguration *content = [UIListContentConfiguration subtitleCellConfiguration];
     content.text = title;
     content.secondaryText = [detail componentsJoinedByString:@"  ·  "];
-    content.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(10, 72, 10, 16);
+    content.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(10, 16, 10, 16);
     cell.contentConfiguration = content;
     cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     return cell;
