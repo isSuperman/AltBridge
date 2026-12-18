@@ -1,3 +1,4 @@
+#import "ABTheme.h"
 #import "ABComponents.h"
 
 @interface ABAppCell ()
@@ -276,5 +277,55 @@
     if (!target || ![UIApplication.sharedApplication canOpenURL:target]) return NO;
     [UIApplication.sharedApplication openURL:target options:@{} completionHandler:nil];
     return YES;
+}
++ (NSString *)normalizeMirrorPrefix:(NSString *)prefix {
+    NSString *p = [prefix stringByTrimmingCharactersInSet:
+        NSCharacterSet.whitespaceAndNewlineCharacterSet] ?: @"";
+    if (p.length == 0) return @"";
+    if (![p.lowercaseString hasPrefix:@"http://"] && ![p.lowercaseString hasPrefix:@"https://"])
+        p = [@"https://" stringByAppendingString:p];
+    if (![p hasSuffix:@"/"]) p = [p stringByAppendingString:@"/"];
+    return p;
+}
++ (NSString *)mirrorURL:(NSString *)url prefix:(NSString *)prefix {
+    NSString *p = [self normalizeMirrorPrefix:prefix];
+    if (p.length == 0 || url.length == 0) return url;
+    if ([url hasPrefix:p]) return url;
+    NSString *host = [NSURL URLWithString:url].host.lowercaseString ?: @"";
+    NSSet *hosts = [NSSet setWithArray:@[@"github.com", @"www.github.com",
+                                         @"raw.githubusercontent.com"]];
+    if (![hosts containsObject:host]) return url;
+    return [p stringByAppendingString:url];
+}
++ (void)presentImportFrom:(UIViewController *)vc
+              directTitle:(NSString *)directTitle directURL:(NSString *)directURL
+              mirrorTitle:(NSString *)mirrorTitle mirrorURL:(NSString *)mirrorURL
+               mirrorHint:(NSString *)mirrorHint
+                     name:(NSString *)name sha256:(NSString *)sha256 {
+    UIAlertController *sheet = [UIAlertController
+        alertControllerWithTitle:@"导入 LCSign"
+                         message:@"选择下载方式"
+                  preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak UIViewController *weakVC = vc;
+    [sheet addAction:[UIAlertAction actionWithTitle:directTitle
+        style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            if (![self importURL:directURL name:name sha256:sha256])
+                [ABToast show:@"没检测到 LCSign，请先安装 LCSign" inView:weakVC.view];
+        }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:mirrorTitle
+        style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            if (mirrorURL.length == 0) {
+                [ABToast show:mirrorHint ?: @"服务端未配置镜像" inView:weakVC.view];
+                return;
+            }
+            if (![self importURL:mirrorURL name:name sha256:sha256])
+                [ABToast show:@"没检测到 LCSign，请先安装 LCSign" inView:weakVC.view];
+        }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消"
+        style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = vc.view;
+    sheet.popoverPresentationController.sourceRect = CGRectMake(
+        CGRectGetMidX(vc.view.bounds), CGRectGetMidY(vc.view.bounds), 1, 1);
+    [vc presentViewController:sheet animated:YES completion:nil];
 }
 @end

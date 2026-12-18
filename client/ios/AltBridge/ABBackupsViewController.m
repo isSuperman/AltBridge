@@ -400,14 +400,47 @@
         return;
     }
     NSCharacterSet *allowed = [NSCharacterSet URLQueryAllowedCharacterSet];
-    NSString *url = [NSString stringWithFormat:@"%@/backup-file?bundle=%@&file=%@&key=%@",
+    NSString *directURL = [NSString stringWithFormat:@"%@/backup-file?bundle=%@&file=%@&key=%@",
         server,
         [app.bundleIdentifier stringByAddingPercentEncodingWithAllowedCharacters:allowed],
         [file.file stringByAddingPercentEncodingWithAllowedCharacters:allowed],
         [(ABStore.shared.adminKey ?: @"") stringByAddingPercentEncodingWithAllowedCharacters:allowed]];
-    if (![ABLCSign importURL:url name:file.file sha256:file.sha256]) {
-        [ABToast show:@"没检测到 LCSign，请先安装 LCSign" inView:self.view];
-    }
+    __weak typeof(self) weakSelf = self;
+    // 备份文件在服务端，直连就是从服务端下载；镜像则用源里对应版本的
+    // GitHub 地址套服务端配置的镜像前缀（ghproxy 类镜像代理不了服务端地址）
+    [ABAPIClient.shared fetchConfigWithCompletion:^(ABConfig *config, NSError *error) {
+        NSString *prefix = [ABLCSign normalizeMirrorPrefix:config.proxy];
+        if (prefix.length == 0) {
+            [ABLCSign presentImportFrom:weakSelf
+                            directTitle:@"直连（从服务端备份下载）" directURL:directURL
+                            mirrorTitle:@"使用镜像（服务端未配置）" mirrorURL:nil
+                             mirrorHint:@"服务端未配置镜像，到「服务端」页设置 GitHub 镜像加速"
+                                   name:file.file sha256:file.sha256];
+            return;
+        }
+        [ABAPIClient.shared fetchSourceForceRefresh:NO
+            completion:^(ABSource *source, NSError *sourceError) {
+            NSString *mirror = nil;
+            for (ABSourceApp *sourceApp in source.apps) {
+                if (![sourceApp.bundleIdentifier isEqualToString:app.bundleIdentifier]) continue;
+                for (ABAppVersion *v in sourceApp.versions) {
+                    if ([v.version isEqualToString:file.version] ||
+                        [v.downloadURL.lastPathComponent isEqualToString:file.file]) {
+                        mirror = [ABLCSign mirrorURL:v.downloadURL prefix:prefix];
+                        break;
+                    }
+                }
+                if (mirror) break;
+            }
+            NSString *mirrorTitle = [NSString stringWithFormat:@"使用镜像（%@，从 GitHub 下载）",
+                [NSURL URLWithString:prefix].host ?: prefix];
+            [ABLCSign presentImportFrom:weakSelf
+                            directTitle:@"直连（从服务端备份下载）" directURL:directURL
+                            mirrorTitle:mirrorTitle mirrorURL:mirror
+                             mirrorHint:@"源里没找到这个版本对应的 GitHub 地址，只能直连"
+                                   name:file.file sha256:file.sha256];
+        }];
+    }];
 }
 
 @end

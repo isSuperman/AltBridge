@@ -32,6 +32,16 @@ NS_ASSUME_NONNULL_BEGIN
 /// url: IPA 直链；name: 保存文件名；sha256: 64 位 hex（可空，空则不带校验参数）
 /// 返回 NO 表示没检测到 LCSign（调用方提示用户）
 + (BOOL)importURL:(NSString *)url name:(nullable NSString *)name sha256:(nullable NSString *)sha256;
+/// 归一化镜像前缀（补 https:// 和结尾斜杠），与服务端 normalizePrefix 一致
++ (NSString *)normalizeMirrorPrefix:(nullable NSString *)prefix;
+/// 给 GitHub 地址套镜像前缀；非 GitHub 域名或已套过则原样返回（与服务端 proxify 一致）
++ (NSString *)mirrorURL:(NSString *)url prefix:(nullable NSString *)prefix;
+/// 弹选择框：直连 / 使用镜像。mirrorURL 为空时镜像项点击提示 mirrorHint
++ (void)presentImportFrom:(UIViewController *)vc
+              directTitle:(NSString *)directTitle directURL:(NSString *)directURL
+              mirrorTitle:(NSString *)mirrorTitle mirrorURL:(nullable NSString *)mirrorURL
+               mirrorHint:(nullable NSString *)mirrorHint
+                     name:(nullable NSString *)name sha256:(nullable NSString *)sha256;
 @end
 
 NS_ASSUME_NONNULL_END

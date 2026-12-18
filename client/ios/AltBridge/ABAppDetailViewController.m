@@ -1,6 +1,7 @@
 #import "ABAppDetailViewController.h"
 #import "ABTheme.h"
 #import "ABComponents.h"
+#import "ABAPIClient.h"
 #import <SafariServices/SafariServices.h>
 
 typedef NS_ENUM(NSInteger, ABDetailSection) {
@@ -385,9 +386,23 @@ typedef NS_ENUM(NSInteger, ABDetailSection) {
 
 - (void)importVersionToLCSign:(ABAppVersion *)version {
     NSString *name = version.downloadURL.lastPathComponent;
-    if (![ABLCSign importURL:version.downloadURL name:name sha256:version.sha256]) {
-        [ABToast show:@"没检测到 LCSign，请先安装 LCSign" inView:self.view];
-    }
+    __weak typeof(self) weakSelf = self;
+    // 镜像前缀来自服务端配置（config.proxy），和服务端 proxify 的拼法一致
+    [ABAPIClient.shared fetchConfigWithCompletion:^(ABConfig *config, NSError *error) {
+        NSString *prefix = [ABLCSign normalizeMirrorPrefix:config.proxy];
+        NSString *mirror = prefix.length > 0
+            ? [ABLCSign mirrorURL:version.downloadURL prefix:prefix] : nil;
+        if (mirror && [mirror isEqualToString:version.downloadURL]) mirror = nil;
+        NSString *mirrorTitle = prefix.length > 0
+            ? [NSString stringWithFormat:@"使用镜像（%@）",
+               [NSURL URLWithString:prefix].host ?: prefix]
+            : @"使用镜像（服务端未配置）";
+        [ABLCSign presentImportFrom:weakSelf
+                        directTitle:@"直连下载" directURL:version.downloadURL
+                        mirrorTitle:mirrorTitle mirrorURL:mirror
+                         mirrorHint:@"服务端未配置镜像，到「服务端」页设置 GitHub 镜像加速"
+                               name:name sha256:version.sha256];
+    }];
 }
 
 @end
