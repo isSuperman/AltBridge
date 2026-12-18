@@ -160,6 +160,8 @@
         [_iconView.bottomAnchor constraintLessThanOrEqualToAnchor:self.contentView.bottomAnchor constant:-8],
         [stack.leadingAnchor constraintEqualToAnchor:_iconView.trailingAnchor constant:12],
         [stack.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
+        [stack.topAnchor constraintGreaterThanOrEqualToAnchor:self.contentView.topAnchor constant:10],
+        [stack.bottomAnchor constraintLessThanOrEqualToAnchor:self.contentView.bottomAnchor constant:-10],
         [_hiddenBadge.leadingAnchor constraintGreaterThanOrEqualToAnchor:stack.trailingAnchor constant:8],
         [_hiddenBadge.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-16],
         [_hiddenBadge.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],

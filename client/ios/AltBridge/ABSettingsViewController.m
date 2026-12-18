@@ -170,8 +170,8 @@
         NSString *versionValue = config.serverVersion.length > 0
             ? [NSString stringWithFormat:@"v%@", config.serverVersion] : @"未知（服务端较旧）";
         if (config.buildTime.length > 0) {
-            versionValue = [versionValue stringByAppendingFormat:@" · 构建于 %@",
-                [config.buildTime substringToIndex:MIN((NSUInteger)10, config.buildTime.length)]];
+            versionValue = [versionValue stringByAppendingFormat:@" · %@ 构建",
+                [config.buildTime substringWithRange:NSMakeRange(5, MIN((NSUInteger)5, config.buildTime.length - 5))]];
         }
         [server addObject:[self row:@"serverVersion" title:@"服务端版本" value:versionValue
                              symbol:@"info.circle" color:UIColor.systemIndigoColor disclosure:NO]];
