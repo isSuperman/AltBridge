@@ -14,6 +14,7 @@ SDK_VERSION="${SDK_VERSION:-16.5}"
 CLANG="${CLANG:-clang}"
 LD64="${LD64:-ld64.lld}"
 LDID="${LDID:-$(command -v ldid || true)}"
+RCODESIGN="${RCODESIGN:-$(command -v rcodesign || true)}"
 OUT_DIR="${OUT_DIR:-build}"
 APP_NAME="AltBridge"
 BUNDLE_ID="app.altbridge.client"
@@ -53,8 +54,8 @@ cp AltBridge/Icons/Icon-*.png AltBridge/Icons/LaunchLogo*.png "$APP_DIR/"
 # PkgInfo 让部分工具识别这是应用包
 printf 'APPL????' > "$APP_DIR/PkgInfo"
 
-if [ -n "$LDID" ]; then
-  echo "==> ad-hoc 签名 (ldid)"
+if [ -n "$LDID" ] || [ -n "$RCODESIGN" ]; then
+  echo "==> ad-hoc 签名"
   # entitlements 里带上 application-identifier，重签工具会按自己的团队改写
   cat > "$OUT_DIR/entitlements.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -71,12 +72,17 @@ EOF
   # ldid 在某些文件系统（如 btrfs）上原地签名会失败，拷到临时目录签完再拷回
   TMP_DIR="$(mktemp -d)"
   cp "$APP_DIR/$APP_NAME" "$TMP_DIR/$APP_NAME"
-  "$LDID" "-S$OUT_DIR/entitlements.plist" "$TMP_DIR/$APP_NAME"
+  if [ -n "$LDID" ]; then
+    "$LDID" "-S$OUT_DIR/entitlements.plist" "$TMP_DIR/$APP_NAME"
+  else
+    "$RCODESIGN" sign --binary-identifier "$APP_NAME" \
+      --entitlements-xml-file "$OUT_DIR/entitlements.plist" "$TMP_DIR/$APP_NAME"
+  fi
   cp "$TMP_DIR/$APP_NAME" "$APP_DIR/$APP_NAME"
   chmod +x "$APP_DIR/$APP_NAME"
   rm -rf "$TMP_DIR"
 else
-  echo "==> 未找到 ldid，生成未签名 IPA（重签工具同样可以处理）"
+  echo "==> 未找到 ldid/rcodesign，生成未签名 IPA（重签工具同样可以处理）"
 fi
 
 IPA="$OUT_DIR/$APP_NAME.ipa"
