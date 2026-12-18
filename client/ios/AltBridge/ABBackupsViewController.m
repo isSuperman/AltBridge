@@ -145,45 +145,7 @@
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     if (section == 0) return 1; // 状态卡
-    return (NSInteger)self.items[section - 1].versions.count;
-}
-
-- (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
-    return section == 0 ? UITableViewAutomaticDimension : 46;
-}
-
-- (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
-    if (section == 0) return nil;
-    ABBackupApp *app = self.items[section - 1];
-    UIView *header = [UIView new];
-    ABIconView *icon = [ABIconView new];
-    icon.translatesAutoresizingMaskIntoConstraints = NO;
-    NSString *iconURL = self.iconURLs[app.bundleIdentifier];
-    [icon setIconURL:iconURL.length > 0 ? [NSURL URLWithString:iconURL] : nil
-                name:app.name tintHex:nil];
-    UILabel *name = [UILabel new];
-    name.text = app.name;
-    name.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
-    name.adjustsFontForContentSizeCategory = YES;
-    UILabel *size = [UILabel new];
-    size.text = [ABTheme formatBytes:app.size];
-    size.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
-    size.textColor = UIColor.secondaryLabelColor;
-    size.adjustsFontForContentSizeCategory = YES;
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[icon, name, size]];
-    stack.axis = UILayoutConstraintAxisHorizontal;
-    stack.alignment = UIStackViewAlignmentCenter;
-    stack.spacing = 10;
-    stack.translatesAutoresizingMaskIntoConstraints = NO;
-    [header addSubview:stack];
-    [NSLayoutConstraint activateConstraints:@[
-        [icon.widthAnchor constraintEqualToConstant:30],
-        [icon.heightAnchor constraintEqualToConstant:30],
-        [stack.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:20],
-        [stack.trailingAnchor constraintLessThanOrEqualToAnchor:header.trailingAnchor constant:-20],
-        [stack.bottomAnchor constraintEqualToAnchor:header.bottomAnchor constant:-8],
-    ]];
-    return header;
+    return (NSInteger)self.items[section - 1].versions.count + 1; // 应用行 + 版本行
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
@@ -216,16 +178,52 @@
     }
 
     ABBackupApp *app = self.items[indexPath.section - 1];
-    ABBackupFile *file = app.versions[indexPath.row];
+    if (indexPath.row == 0) {
+        // 应用行：图标 + 名称 + 版本数/总大小
+        UITableViewCell *cell = [UITableViewCell new];
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        ABIconView *icon = [ABIconView new];
+        icon.translatesAutoresizingMaskIntoConstraints = NO;
+        NSString *iconURL = self.iconURLs[app.bundleIdentifier];
+        [icon setIconURL:iconURL.length > 0 ? [NSURL URLWithString:iconURL] : nil
+                    name:app.name tintHex:nil];
+        UILabel *name = [UILabel new];
+        name.text = app.name;
+        name.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
+        name.adjustsFontForContentSizeCategory = YES;
+        UILabel *meta = [UILabel new];
+        meta.text = [NSString stringWithFormat:@"%lu 个版本 · 共 %@",
+                     (unsigned long)app.versions.count, [ABTheme formatBytes:app.size]];
+        meta.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
+        meta.textColor = UIColor.secondaryLabelColor;
+        meta.adjustsFontForContentSizeCategory = YES;
+        UIStackView *labels = [[UIStackView alloc] initWithArrangedSubviews:@[name, meta]];
+        labels.axis = UILayoutConstraintAxisVertical;
+        labels.spacing = 2;
+        UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[icon, labels]];
+        stack.axis = UILayoutConstraintAxisHorizontal;
+        stack.alignment = UIStackViewAlignmentCenter;
+        stack.spacing = 12;
+        stack.translatesAutoresizingMaskIntoConstraints = NO;
+        [cell.contentView addSubview:stack];
+        [NSLayoutConstraint activateConstraints:@[
+            [icon.widthAnchor constraintEqualToConstant:44],
+            [icon.heightAnchor constraintEqualToConstant:44],
+            [stack.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:16],
+            [stack.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-16],
+            [stack.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:10],
+            [stack.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-10],
+        ]];
+        return cell;
+    }
+
+    ABBackupFile *file = app.versions[indexPath.row - 1];
     UITableViewCell *cell = [UITableViewCell new];
     NSMutableArray *detail = [NSMutableArray array];
     [detail addObject:[ABTheme formatBytes:file.size]];
-    if (file.savedAt) {
-        [detail addObject:[NSString stringWithFormat:@"备份于 %@",
-                           [ABTheme formatRelativeDate:file.savedAt]]];
-    }
+    if (file.savedAt) [detail addObject:[ABTheme formatRelativeDate:file.savedAt]];
     NSString *title = file.version.length > 0
-        ? [NSString stringWithFormat:@"版本 %@%@",
+        ? [NSString stringWithFormat:@"%@%@",
            file.version,
            file.buildVersion.length > 0 &&
            ![file.buildVersion isEqualToString:file.version]
@@ -234,8 +232,7 @@
     UIListContentConfiguration *content = [UIListContentConfiguration subtitleCellConfiguration];
     content.text = title;
     content.secondaryText = [detail componentsJoinedByString:@"  ·  "];
-    content.image = [ABTheme symbol:@"shippingbox" pointSize:18 weight:UIImageSymbolWeightRegular];
-    content.imageProperties.tintColor = ABTheme.accentColor;
+    content.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(10, 72, 10, 16);
     cell.contentConfiguration = content;
     cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     return cell;
@@ -243,9 +240,9 @@
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    if (indexPath.section == 0) return;
+    if (indexPath.section == 0 || indexPath.row == 0) return;
     ABBackupApp *app = self.items[indexPath.section - 1];
-    ABBackupFile *file = app.versions[indexPath.row];
+    ABBackupFile *file = app.versions[indexPath.row - 1];
     [self showActionsForApp:app file:file indexPath:indexPath];
 }
 
@@ -367,9 +364,9 @@
 
 - (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView
     trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (indexPath.section == 0) return nil;
+    if (indexPath.section == 0 || indexPath.row == 0) return nil;
     ABBackupApp *app = self.items[indexPath.section - 1];
-    ABBackupFile *file = app.versions[indexPath.row];
+    ABBackupFile *file = app.versions[indexPath.row - 1];
     __weak typeof(self) weakSelf = self;
     UIContextualAction *download = [UIContextualAction
         contextualActionWithStyle:UIContextualActionStyleNormal
