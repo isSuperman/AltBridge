@@ -1,0 +1,81 @@
+name: Build Docker Image
+
+# Docker 镜像构建（原 CircleCI 迁移至此，不再消耗 CircleCI 额度）
+# 正式版：打 server-v<版本> 标签自动构建，产物挂到对应 Release
+# 快照：手动 Run workflow（不填 tag），产物挂到 docker-<日期时间> Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "正式版标签（如 server-v1.0.0）；留空为快照构建"
+        required: false
+        default: ""
+  push:
+    tags:
+      - "server-v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: 确定版本与产物名
+        run: |
+          TAG="${{ inputs.tag }}"
+          if [ -z "$TAG" ] && [ "${{ github.ref_type }}" = "tag" ]; then
+            TAG="${{ github.ref_name }}"
+          fi
+          if [ -n "$TAG" ]; then
+            VERSION="${TAG#server-v}"
+            echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
+            echo "RELEASE_NAME=AltBridge Server v$VERSION（Docker）" >> "$GITHUB_ENV"
+          else
+            VERSION="$(date +%Y%m%d-%H%M)"
+            echo "RELEASE_TAG=docker-$VERSION" >> "$GITHUB_ENV"
+            echo "RELEASE_NAME=AltBridge Server Docker 快照 $VERSION" >> "$GITHUB_ENV"
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "IMAGE=altbridge-server:$VERSION" >> "$GITHUB_ENV"
+          echo "TAR=altbridge-server-$VERSION-linux-amd64.tar" >> "$GITHUB_ENV"
+
+      - name: 构建镜像（linux/amd64）
+        run: docker build --platform linux/amd64 -f docker/Dockerfile -t "$IMAGE" -t altbridge-server:latest .
+
+      - name: 冒烟测试
+        run: |
+          docker run -d --name smoke -e ADMIN_KEY=smoke -e DATA_DIR=/data "$IMAGE"
+          ok=0
+          for i in $(seq 1 30); do
+            if docker exec smoke node -e "fetch('http://127.0.0.1:8080/admin').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; then
+              ok=1; break
+            fi
+            sleep 1
+          done
+          docker logs smoke | head -20
+          docker rm -f smoke
+          [ "$ok" = "1" ] || { echo "健康检查超时" >&2; exit 1; }
+          echo "健康检查通过"
+
+      - name: 导出镜像 tar
+        run: |
+          docker save "$IMAGE" altbridge-server:latest -o "$TAR"
+          ls -lh "$TAR"
+
+      - name: 发布到 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: ${{ env.RELEASE_NAME }}
+          files: ${{ env.TAR }}
+          body: |
+            AltBridge 服务端 Docker 镜像（linux/amd64）。
+
+            附件 `${{ env.TAR }}`。群晖导入：Docker 套件 → 映像 → 新增 → 从文件添加 → 选 tar。
+            命令行：`docker load -i ${{ env.TAR }}`，然后 `docker run -d --name altbridge -p 8080:8080 -v altbridge-data:/data altbridge-server:latest`

@@ -108,15 +108,14 @@ AltBridge/
   client/
     ios/               iOS 客户端（原生 UIKit）
   docker/              Dockerfile、docker-compose.yml、export-image.sh、start.sh
-  .circleci/           CircleCI：构建 Docker 镜像并上传 Release
-  .github/workflows/   GitHub Actions：构建 iOS IPA
+  .github/workflows/   GitHub Actions：构建 Docker 镜像 + iOS IPA
 ```
 
 ## 构建与发布
 
 | 产物 | 方式 | 触发 |
 |---|---|---|
-| Docker 镜像 tar | CircleCI（`.circleci/config.yml`） | 打 `server-v*` tag（正式版），或手动 Run pipeline 时 `build=true`（快照）；产物 `altbridge-server-<版本>-linux-amd64.tar` 上传到对应 Release |
+| Docker 镜像 tar | GitHub Actions（`.github/workflows/build-docker.yml`） | 打 `server-v*` tag（正式版），或手动 Run workflow（快照）；产物 `altbridge-server-<版本>-linux-amd64.tar` 上传到对应 Release |
 | iOS IPA | GitHub Actions（`.github/workflows/build-ios-ipa.yml`） | `client/ios/**` 有改动自动构建；打 `ios-v*` tag 时把 `AltBridge-iOS-<版本>.ipa` 挂到 Release |
 
 本地构建：
