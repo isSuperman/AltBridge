@@ -44,7 +44,7 @@ echo "==> 链接"
   -o "$APP_DIR/$APP_NAME" \
   "${OBJECTS[@]}" \
   -framework UIKit -framework Foundation -framework Security \
-  -framework SafariServices -framework QuartzCore \
+  -framework SafariServices -framework PhotosUI -framework QuartzCore \
   -lobjc -lSystem
 chmod +x "$APP_DIR/$APP_NAME"
 

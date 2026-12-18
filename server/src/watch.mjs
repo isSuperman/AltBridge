@@ -166,6 +166,25 @@ async function getIcon(env) {
   return DEFAULTS.icon;
 }
 
+// 本地上传的源图标：KV config:iconData = JSON {mime, b64, updatedAt}
+const ICON_DATA_KEY = 'config:iconData';
+async function getUploadedIcon(env) {
+  if (!env.CACHE) return null;
+  try {
+    const v = await env.CACHE.get(ICON_DATA_KEY);
+    if (!v) return null;
+    const j = JSON.parse(v);
+    return j && j.b64 ? j : null;
+  } catch { return null; }
+}
+async function setUploadedIcon(env, data) {
+  if (!env.CACHE) throw new Error('没有绑定 KV，无法运行时修改');
+  if (!data) { await env.CACHE.delete(ICON_DATA_KEY); return null; }
+  const j = { mime: data.mime, b64: data.b64, updatedAt: Date.now() };
+  await env.CACHE.put(ICON_DATA_KEY, JSON.stringify(j));
+  return j;
+}
+
 async function setIcon(env, icon) {
   if (!env.CACHE) throw new Error('没有绑定 KV，无法运行时修改');
   const v = String(icon || '').trim();
@@ -336,7 +355,7 @@ async function setBackup(env, on) {
 export {
   DEFAULTS,
   getWatch, getExclude, setWatch, setExclude, getFeeds, setFeeds, getProxy, setProxy,
-  getTtl, setTtl, getName, setName, getIcon, setIcon, getPrerelease, setPrerelease,
+  getTtl, setTtl, getName, setName, getIcon, setIcon, getUploadedIcon, setUploadedIcon, getPrerelease, setPrerelease,
   getToken, setToken, getTokenStatus,
   getBackup, setBackup,
   getAutoProxy, setAutoProxy,

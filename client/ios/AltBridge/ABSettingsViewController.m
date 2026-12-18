@@ -8,6 +8,7 @@
 #import "ABAPIClient.h"
 #import "ABDemoData.h"
 #import <SafariServices/SafariServices.h>
+#import <PhotosUI/PhotosUI.h>
 
 /// 带开关的设置行
 @interface ABSwitchCell : UITableViewCell
@@ -34,7 +35,7 @@
 }
 @end
 
-@interface ABSettingsViewController ()
+@interface ABSettingsViewController () <PHPickerViewControllerDelegate>
 @property (nonatomic, strong, nullable) ABConfig *config;
 @property (nonatomic, strong, nullable) NSError *loadError;
 @property (nonatomic, assign) BOOL loading;
@@ -186,7 +187,7 @@
             [self row:@"name" title:@"源名称" value:config.name
                symbol:@"textformat" color:UIColor.systemIndigoColor disclosure:YES],
             [self row:@"icon" title:@"源图标"
-                value:config.icon.length > 0 ? @"自定义" : @"默认"
+                value:config.iconUploaded ? @"已上传" : (config.icon.length > 0 ? @"自定义链接" : @"默认")
                symbol:@"photo" color:UIColor.systemPinkColor disclosure:YES],
             [self switchRow:@"prerelease" title:@"包含预发布版本"
                      symbol:@"flask" color:UIColor.systemOrangeColor
@@ -463,6 +464,68 @@
 }
 
 - (void)editSourceIcon {
+    UIAlertController *sheet = [UIAlertController
+        alertControllerWithTitle:@"源图标"
+                         message:self.config.iconUploaded ? @"当前使用本地上传的图标，保存在服务端。"
+                               : (self.config.icon.length > 0 ? @"当前使用自定义图片链接。" : @"当前使用服务端默认图标。")
+                  preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    [sheet addAction:[UIAlertAction actionWithTitle:@"从相册上传" style:UIAlertActionStyleDefault
+        handler:^(UIAlertAction *a) {
+            PHPickerConfiguration *cfg = [[PHPickerConfiguration alloc] init];
+            cfg.selectionLimit = 1;
+            cfg.filter = [PHPickerFilter imagesFilter];
+            PHPickerViewController *picker = [[PHPickerViewController alloc] initWithConfiguration:cfg];
+            picker.delegate = weakSelf;
+            [weakSelf presentViewController:picker animated:YES completion:nil];
+        }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"填图片链接" style:UIAlertActionStyleDefault
+        handler:^(UIAlertAction *a) { [weakSelf editSourceIconURL]; }]];
+    if (self.config.iconUploaded) {
+        [sheet addAction:[UIAlertAction actionWithTitle:@"清除上传的图标" style:UIAlertActionStyleDestructive
+            handler:^(UIAlertAction *a) {
+                [ABAPIClient.shared deleteUploadedSourceIconWithCompletion:^(NSError *error) {
+                    if (error) { [ABToast show:error.localizedDescription inView:weakSelf.view]; return; }
+                    [ABToast show:@"已清除上传图标" inView:weakSelf.view];
+                    [weakSelf reloadData];
+                }];
+            }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = self.view;
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)picker:(PHPickerViewController *)picker
+    didFinishPicking:(NSArray<PHPickerResult *> *)results {
+    [picker dismissViewControllerAnimated:YES completion:nil];
+    NSItemProvider *provider = results.firstObject.itemProvider;
+    if (!provider) return;
+    __weak typeof(self) weakSelf = self;
+    [provider loadObjectOfClass:UIImage.class completionHandler:^(id<NSItemProviderReading> object, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            UIImage *image = [object isKindOfClass:UIImage.class] ? (UIImage *)object : nil;
+            if (!image) { [ABToast show:@"读取图片失败" inView:weakSelf.view]; return; }
+            // 缩到最大 512px 再上传
+            CGFloat maxSide = 512;
+            CGFloat scale = MIN(1, maxSide / MAX(image.size.width, image.size.height));
+            CGSize size = CGSizeMake(image.size.width * scale, image.size.height * scale);
+            UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size];
+            UIImage *resized = [renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+                [image drawInRect:CGRectMake(0, 0, size.width, size.height)];
+            }];
+            NSData *data = UIImagePNGRepresentation(resized);
+            [ABToast show:@"正在上传图标…" inView:weakSelf.view];
+            [ABAPIClient.shared uploadSourceIconData:data completion:^(NSError *uploadError) {
+                if (uploadError) { [ABToast show:uploadError.localizedDescription inView:weakSelf.view]; return; }
+                [ABToast show:@"源图标已上传" inView:weakSelf.view];
+                [weakSelf reloadData];
+            }];
+        });
+    }];
+}
+
+- (void)editSourceIconURL {
     ABFormField *field = [ABFormField fieldWithKey:@"icon" title:@"图标地址"];
     field.value = self.config.icon;
     field.placeholder = @"留空用默认图标";

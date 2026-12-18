@@ -1,5 +1,5 @@
 import { buildSource, buildApp, findIcon, fallbackIcon } from './src/source.mjs';
-import { DEFAULTS, getToken, setToken, getTokenStatus, getWatch, getExclude, setWatch, setExclude, getFeeds, setFeeds, getProxy, setProxy, getTtl, setTtl, getName, setName, getIcon, setIcon, getPrerelease, setPrerelease } from './src/watch.mjs';
+import { DEFAULTS, getToken, setToken, getTokenStatus, getWatch, getExclude, setWatch, setExclude, getFeeds, setFeeds, getProxy, setProxy, getTtl, setTtl, getName, setName, getIcon, setIcon, getUploadedIcon, setUploadedIcon, getPrerelease, setPrerelease } from './src/watch.mjs';
 import { fetchFeed, mergeFeeds } from './src/feeds.mjs';
 import { parseImport } from './src/parse.mjs';
 import { normalizePrefix, benchMirror } from './src/proxy.mjs';
@@ -509,10 +509,52 @@ export default {
 
     // 管理页版本号（前端用它判断自己是不是旧页面）
     // 源的默认图标：内嵌 PNG，不依赖外部图床；配置了自定义图标时源里用自定义地址
-    if (path === 'icon.png') {
+    if (path === 'icon.png' && request.method === 'GET') {
+      const uploaded = await getUploadedIcon(env);
+      if (uploaded) {
+        const bin = Uint8Array.from(atob(uploaded.b64), (c) => c.charCodeAt(0));
+        return new Response(bin, {
+          headers: { ...cors, 'content-type': uploaded.mime || 'image/png',
+                     'cache-control': 'public, max-age=300',
+                     'etag': `"${uploaded.updatedAt || 0}"` },
+        });
+      }
       return new Response(defaultIconPng(), {
         headers: { ...cors, 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' },
       });
+    }
+    // 本地上传源图标：POST /icon-upload（raw 图片，X-Admin-Key），DELETE 清除
+    if (path === 'icon-upload' && (request.method === 'POST' || request.method === 'DELETE')) {
+      const K = env.ADMIN_KEY;
+      const given = request.headers.get('x-admin-key') || url.searchParams.get('key') || '';
+      if (!K || given !== K) {
+        return new Response(JSON.stringify({ error: '需要 ADMIN_KEY' }), { status: 403, headers: cors });
+      }
+      if (request.method === 'DELETE') {
+        await setUploadedIcon(env, null);
+        return new Response(JSON.stringify({ ok: true, iconUploaded: false }), { headers: cors });
+      }
+      const buf = new Uint8Array(await request.arrayBuffer());
+      if (buf.length === 0 || buf.length > 2 * 1024 * 1024) {
+        return new Response(JSON.stringify({ error: '图片大小需在 2MB 以内' }), { status: 400, headers: cors });
+      }
+      let mime = '';
+      if (buf[0] === 0x89 && buf[1] === 0x50) mime = 'image/png';
+      else if (buf[0] === 0xff && buf[1] === 0xd8) mime = 'image/jpeg';
+      else if (buf[0] === 0x47 && buf[1] === 0x49) mime = 'image/gif';
+      else if (buf[0] === 0x52 && buf[8] === 0x57) mime = 'image/webp';
+      if (!mime) {
+        return new Response(JSON.stringify({ error: '只支持 PNG / JPEG / GIF / WebP 图片' }), { status: 400, headers: cors });
+      }
+      let bin = '';
+      for (let i = 0; i < buf.length; i += 8192) {
+        bin += String.fromCharCode(...buf.subarray(i, i + 8192));
+      }
+      const saved = await setUploadedIcon(env, { mime, b64: btoa(bin) });
+      await setIcon(env, ''); // 上传优先，源里改用本站 /icon.png
+      return new Response(JSON.stringify({
+        ok: true, iconUploaded: true, iconUpdatedAt: saved.updatedAt,
+      }), { headers: cors });
     }
     if (path === 'admin/version') {
       return new Response(JSON.stringify({ version: ADMIN_VERSION }), {
@@ -667,7 +709,7 @@ export default {
         }
         // 源图标地址（空字符串 = 恢复默认图标 /icon.png）
         if (typeof body.icon === 'string') {
-          try { sourceIcon = await setIcon(env, body.icon); } catch (e) {
+          try { sourceIcon = await setIcon(env, body.icon); if (sourceIcon) await setUploadedIcon(env, null); } catch (e) {
             return new Response(JSON.stringify({ error: String((e && e.message) || e) }), { status: 400, headers: cors });
           }
         }
@@ -872,7 +914,9 @@ export default {
         try { if (rebuild) ctx.waitUntil(rebuild); } catch { /* 不支持 waitUntil 就让它自己跑完 */ }
       }
       return new Response(JSON.stringify({
-        op, watch, exclude, feeds, proxy, ttl, name: sourceName, icon: sourceIcon, prerelease,
+        op, watch, exclude, feeds, proxy, ttl, name: sourceName, icon: sourceIcon,
+        iconUploaded: !!(await getUploadedIcon(env)),
+        iconUpdatedAt: (await getUploadedIcon(env))?.updatedAt || 0, prerelease,
         token: await getTokenStatus(env),
         defaults: DEFAULTS,
         backup: backupOn,

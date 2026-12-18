@@ -54,6 +54,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign) NSInteger ttl;
 @property (nonatomic, copy) NSString *name;
 @property (nonatomic, copy) NSString *icon;   // 源图标地址，空 = 服务端默认图标 /icon.png
+@property (nonatomic, assign) BOOL iconUploaded; // 是否有本地上传的源图标
 @property (nonatomic, assign) BOOL prerelease;
 @property (nonatomic, assign) BOOL backup;
 @property (nonatomic, assign) BOOL backupAvailable;

@@ -487,6 +487,11 @@ nav.seg button.on{background:var(--accent-soft);color:var(--accent);font-weight:
         <button id="iconSaveBtn">保存</button>
         <button id="iconResetBtn" class="ghost">默认</button>
       </div>
+      <div class="row nowrap" style="margin-top:8px">
+        <input id="iconFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp" class="grow">
+        <button id="iconUploadBtn">上传图标</button>
+        <button id="iconClearUploadBtn" class="ghost">清除上传</button>
+      </div>
       <div id="iconMsg" class="msg"></div>
       <div class="hint">显示在 AltStore / SideStore 源列表里的图标。留空用本站默认图标，也可以填任意 http/https 图片链接。</div>
     </div>
@@ -1403,7 +1408,7 @@ function renderName() {
     : '已自定义：' + (state.name || ''), '');
   $('iconInput').value = state.icon || '';
   $('iconPreview').src = state.icon || '/icon.png';
-  msg($('iconMsg'), state.icon ? '已自定义图标' : '当前使用默认图标', '');
+  msg($('iconMsg'), state.iconUploaded ? '当前使用本地上传的图标' : (state.icon ? '已自定义图标链接' : '当前使用默认图标'), '');
 }
 $('iconSaveBtn').onclick = async () => {
   const v = $('iconInput').value.trim();
@@ -1415,6 +1420,24 @@ $('iconResetBtn').onclick = async () => {
   $('iconInput').value = '';
   state.icon = '';
   if (await save('正在恢复默认图标…')) { renderName(); toast('已恢复默认图标', 'ok'); }
+};
+$('iconUploadBtn').onclick = async () => {
+  const f = $('iconFile').files[0];
+  if (!f) { msg($('iconMsg'), '先选择图片文件', 'err'); return; }
+  if (f.size > 2 * 1024 * 1024) { msg($('iconMsg'), '图片需在 2MB 以内', 'err'); return; }
+  const r = await fetch('/icon-upload', { method: 'POST', headers: { 'x-admin-key': localStorage.getItem(storeKey) || '' }, body: f });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { msg($('iconMsg'), j.error || '上传失败', 'err'); return; }
+  state.iconUploaded = true; state.icon = '';
+  $('iconPreview').src = '/icon.png?t=' + Date.now();
+  renderName(); toast('图标已上传', 'ok');
+};
+$('iconClearUploadBtn').onclick = async () => {
+  const r = await fetch('/icon-upload', { method: 'DELETE', headers: { 'x-admin-key': localStorage.getItem(storeKey) || '' } });
+  if (!r.ok) { msg($('iconMsg'), '清除失败', 'err'); return; }
+  state.iconUploaded = false;
+  $('iconPreview').src = '/icon.png?t=' + Date.now();
+  renderName(); toast('已清除上传图标', 'ok');
 };
 $('iconInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('iconSaveBtn').click(); });
 $('nameSaveBtn').onclick = async () => {

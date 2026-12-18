@@ -358,4 +358,39 @@ didCompleteWithError:(NSError *)error {
     }
 }
 
+- (void)uploadSourceIconData:(NSData *)data
+                  completion:(void (^)(NSError *_Nullable))completion {
+    NSURL *url = [self URLForPath:@"icon-upload" query:nil server:ABStore.shared.serverURLString];
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
+    request.HTTPMethod = @"POST";
+    request.timeoutInterval = 30;
+    request.HTTPBody = data;
+    [request setValue:@"image/png" forHTTPHeaderField:@"Content-Type"];
+    if (ABStore.shared.adminKey.length > 0) {
+        [request setValue:ABStore.shared.adminKey forHTTPHeaderField:@"X-Admin-Key"];
+    }
+    [[[NSURLSession sharedSession] dataTaskWithRequest:request
+        completionHandler:^(NSData *respData, NSURLResponse *response, NSError *error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (error) { completion([self friendlyError:error]); return; }
+                NSInteger status = [(NSHTTPURLResponse *)response statusCode];
+                if (status < 200 || status >= 300) {
+                    NSDictionary *json = [NSJSONSerialization JSONObjectWithData:respData ?: NSData.data options:0 error:nil];
+                    NSString *msg = [json[@"error"] isKindOfClass:NSString.class] ? json[@"error"]
+                        : [NSString stringWithFormat:@"上传失败（%ld）", (long)status];
+                    completion([self errorWithMessage:msg code:status]);
+                    return;
+                }
+                completion(nil);
+            });
+        }] resume];
+}
+
+- (void)deleteUploadedSourceIconWithCompletion:(void (^)(NSError *_Nullable))completion {
+    [self requestMethod:@"DELETE" path:@"icon-upload" query:nil body:nil
+                 server:ABStore.shared.serverURLString
+               adminKey:ABStore.shared.adminKey timeout:20
+             completion:^(NSDictionary *json, NSError *error) { completion(error); }];
+}
+
 @end

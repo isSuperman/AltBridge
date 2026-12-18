@@ -43,6 +43,10 @@ typedef void (^ABJSONCompletion)(NSDictionary *_Nullable json, NSError *_Nullabl
                                            BOOL autoProxy,
                                            NSError *_Nullable error))completion;
 - (void)testProxy:(NSString *)prefix completion:(ABJSONCompletion)completion;
+/// 上传本地图片作为源图标（PNG/JPEG 数据，服务端保存）
+- (void)uploadSourceIconData:(NSData *)data
+                  completion:(void (^)(NSError *_Nullable error))completion;
+- (void)deleteUploadedSourceIconWithCompletion:(void (^)(NSError *_Nullable error))completion;
 @end
 
 NS_ASSUME_NONNULL_END
