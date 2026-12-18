@@ -98,7 +98,7 @@
         stack.distribution = UIStackViewDistributionFillEqually;
         stack.translatesAutoresizingMaskIntoConstraints = NO;
         for (NSDictionary *preset in self.presets) {
-            UIButtonConfiguration *config = [UIButtonConfiguration tintedButtonConfiguration];
+            UIButtonConfiguration *config = [ABTheme glassButtonConfiguration];
             config.title = preset[@"title"];
             config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
             UIButton *button = [UIButton buttonWithConfiguration:config primaryAction:nil];

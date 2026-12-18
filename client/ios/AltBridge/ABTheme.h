@@ -17,6 +17,9 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)successHaptic;
 + (void)errorHaptic;
 + (void)selectionHaptic;
+/// 原生液态玻璃按钮（iOS 26+），老系统回退 filled/tinted
++ (UIButtonConfiguration *)prominentButtonConfiguration;
++ (UIButtonConfiguration *)glassButtonConfiguration;
 @end
 
 /// 品牌渐变背景视图（自动铺满，不用手动设 layer frame）

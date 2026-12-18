@@ -69,7 +69,7 @@
     self.errorLabel.hidden = YES;
     [stack addArrangedSubview:self.errorLabel];
 
-    UIButtonConfiguration *connectConfig = [UIButtonConfiguration filledButtonConfiguration];
+    UIButtonConfiguration *connectConfig = [ABTheme prominentButtonConfiguration];
     connectConfig.title = @"连接";
     connectConfig.cornerStyle = UIButtonConfigurationCornerStyleLarge;
     connectConfig.baseBackgroundColor = ABTheme.accentColor;
@@ -96,7 +96,7 @@
         [self.spinner.centerYAnchor constraintEqualToAnchor:self.connectButton.centerYAnchor],
     ]];
 
-    UIButtonConfiguration *demoConfig = [UIButtonConfiguration plainButtonConfiguration];
+    UIButtonConfiguration *demoConfig = [ABTheme glassButtonConfiguration];
     demoConfig.title = @"先逛逛演示数据";
     demoConfig.baseForegroundColor = ABTheme.accentColor;
     UIButton *demoButton = [UIButton buttonWithConfiguration:demoConfig primaryAction:nil];

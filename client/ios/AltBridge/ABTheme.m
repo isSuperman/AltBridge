@@ -108,6 +108,22 @@
     [[[UISelectionFeedbackGenerator alloc] init] selectionChanged];
 }
 
++ (UIButtonConfiguration *)prominentButtonConfiguration {
+    if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26) {
+        return [UIButtonConfiguration performSelector:
+            NSSelectorFromString(@"prominentGlassButtonConfiguration")];
+    }
+    return [UIButtonConfiguration filledButtonConfiguration];
+}
+
++ (UIButtonConfiguration *)glassButtonConfiguration {
+    if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26) {
+        return [UIButtonConfiguration performSelector:
+            NSSelectorFromString(@"glassButtonConfiguration")];
+    }
+    return [UIButtonConfiguration tintedButtonConfiguration];
+}
+
 @end
 
 @implementation ABGradientView
