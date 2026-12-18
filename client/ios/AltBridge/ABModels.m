@@ -130,6 +130,7 @@ static NSArray<NSString *> *ABStringArray(id value) {
     config.icon = ABString(dict[@"icon"]) ?: @"";
     config.iconUploaded = [dict[@"iconUploaded"] boolValue];
     config.prerelease = ABBool(dict[@"prerelease"]);
+    config.sort = [ABString(dict[@"sort"]) isEqualToString:@"added"] ? @"added" : @"name";
     config.backup = ABBool(dict[@"backup"]);
     config.backupAvailable = ABBool(dict[@"backupAvailable"]);
     config.backupRoot = ABString(dict[@"backupRoot"]);

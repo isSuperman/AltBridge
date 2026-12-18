@@ -589,6 +589,17 @@ input,textarea{border-radius:12px;background:color-mix(in srgb,var(--card) 70%,t
       </label>
     </div>
 
+    <div class="card">
+      <label class="block" for="sortInput">源内应用排序</label>
+      <div class="row nowrap">
+        <select id="sortInput" style="flex:1">
+          <option value="name">按名称升序（默认）</option>
+          <option value="added">按添加时间</option>
+        </select>
+      </div>
+      <div class="hint">决定源里应用的排列顺序，SideStore / AltStore 和客户端看到的都是这个顺序。改完会重建源。</div>
+    </div>
+
     <div class="section-title" style="margin-top:22px">缓存与备份</div>
     <div class="card">
       <label class="block" for="ttlInput">缓存刷新间隔</label>
@@ -794,7 +805,7 @@ input,textarea{border-radius:12px;background:color-mix(in srgb,var(--card) 70%,t
 })();
 const $ = (id) => document.getElementById(id);
 const storeKey = 'gh-source-admin-key';
-let state = { watch: [], exclude: [], feeds: [], proxy: '', ttl: 600, name: '', prerelease: false, backup: false, autoProxy: false, proxyInSource: false, localize: false, llm: { baseURL: '', model: '', apiKeySet: false, apiKeyHint: '' }, backupAvailable: false, token: {}, defaults: {}, cache: null };
+let state = { watch: [], exclude: [], feeds: [], proxy: '', ttl: 600, name: '', prerelease: false, sort: 'name', backup: false, autoProxy: false, proxyInSource: false, localize: false, llm: { baseURL: '', model: '', apiKeySet: false, apiKeyHint: '' }, backupAvailable: false, token: {}, defaults: {}, cache: null };
 // 记住页面加载时的服务端版本；之后每次响应对比，不一致就提示刷新
 let pageVersion = null;
 
@@ -992,6 +1003,7 @@ async function load(quiet) {
     state.icon = j.icon || '';
     state.iconUploaded = !!j.iconUploaded;
     state.prerelease = !!j.prerelease;
+    state.sort = j.sort === 'added' ? 'added' : 'name';
     state.backup = !!j.backup;
     state.autoProxy = !!j.autoProxy;
     state.proxyInSource = !!j.proxyInSource;
@@ -1026,7 +1038,7 @@ async function save(note) {
   try {
     const j = await api('/config', {
       method: 'POST',
-      body: JSON.stringify({ watch: state.watch, exclude: state.exclude, feeds: state.feeds, proxy: state.proxy, ttl: state.ttl, name: state.name, icon: state.icon || '', prerelease: state.prerelease, backup: state.backup, autoProxy: state.autoProxy, proxyInSource: state.proxyInSource, localize: state.localize }),
+      body: JSON.stringify({ watch: state.watch, exclude: state.exclude, feeds: state.feeds, proxy: state.proxy, ttl: state.ttl, name: state.name, icon: state.icon || '', prerelease: state.prerelease, sort: state.sort, backup: state.backup, autoProxy: state.autoProxy, proxyInSource: state.proxyInSource, localize: state.localize }),
     });
     checkVersion(j);
     state.watch = j.watch;
@@ -1038,6 +1050,7 @@ async function save(note) {
     state.icon = j.icon || '';
     state.iconUploaded = !!j.iconUploaded;
     state.prerelease = !!j.prerelease;
+    state.sort = j.sort === 'added' ? 'added' : 'name';
     state.backup = !!j.backup;
     state.autoProxy = !!j.autoProxy;
     state.proxyInSource = !!j.proxyInSource;
@@ -1487,6 +1500,7 @@ function renderName() {
   $('nameInput').value = state.name || d.name || '';
   $('nameInput').placeholder = d.name || 'My Apps';
   $('preInput').checked = !!state.prerelease;
+  if ($('sortInput')) $('sortInput').value = state.sort || 'name';
   const isDefault = (state.name || '') === (d.name || '');
   msg($('nameMsg'), isDefault
     ? '当前使用默认值：「' + (d.name || 'My Apps') + '」'
@@ -1531,6 +1545,10 @@ $('nameSaveBtn').onclick = async () => {
   state.name = v;
   state.prerelease = $('preInput').checked;
   if (await save('正在保存源设置…')) { msg($('nameMsg'), '已保存', 'ok'); toast('源设置已保存', 'ok'); }
+};
+$('sortInput').onchange = () => {
+  state.sort = $('sortInput').value;
+  save('正在保存排序设置…').then((ok) => { if (ok) toast('排序已保存，源正在重建', 'ok'); });
 };
 $('preInput').onchange = () => {
   state.prerelease = $('preInput').checked;

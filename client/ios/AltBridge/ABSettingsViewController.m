@@ -189,6 +189,9 @@
             [self row:@"icon" title:@"源图标"
                 value:config.iconUploaded ? @"已上传" : (config.icon.length > 0 ? @"自定义链接" : @"默认")
                symbol:@"photo" color:UIColor.systemPinkColor disclosure:YES],
+            [self row:@"sort" title:@"源内应用排序"
+                value:[config.sort isEqualToString:@"added"] ? @"按添加时间" : @"按名称升序"
+               symbol:@"arrow.up.arrow.down" color:UIColor.systemBlueColor disclosure:YES],
             [self switchRow:@"prerelease" title:@"包含预发布版本"
                      symbol:@"flask" color:UIColor.systemOrangeColor
                          on:config.prerelease enabled:YES],
@@ -379,6 +382,8 @@
         [self editSourceName];
     } else if ([key isEqualToString:@"icon"]) {
         [self editSourceIcon];
+    } else if ([key isEqualToString:@"sort"]) {
+        [self editSort];
     } else if ([key isEqualToString:@"ttl"]) {
         [self editTTL];
     } else if ([key isEqualToString:@"refresh"]) {
@@ -724,6 +729,28 @@
         return YES;
     };
     [self presentForm:form];
+}
+
+- (void)editSort {
+    UIAlertController *sheet = [UIAlertController
+        alertControllerWithTitle:@"源内应用排序"
+                         message:@"决定源里应用的排列顺序，SideStore / AltStore 和本客户端看到的都是这个顺序。"
+                  preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    for (NSArray *option in @[@[@"按名称升序", @"name"], @[@"按添加时间", @"added"]]) {
+        NSString *title = [self.config.sort isEqualToString:option[1]]
+            ? [NSString stringWithFormat:@"✓ %@", option[0]] : option[0];
+        [sheet addAction:[UIAlertAction actionWithTitle:title
+            style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+                [weakSelf saveBody:@{@"sort": option[1]} toast:@"排序已更新，源正在重建"];
+            }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消"
+        style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = self.view;
+    sheet.popoverPresentationController.sourceRect = CGRectMake(
+        CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1, 1);
+    [self presentViewController:sheet animated:YES completion:nil];
 }
 
 @end

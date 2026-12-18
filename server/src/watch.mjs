@@ -19,6 +19,7 @@ const DEFAULTS = {
   proxyInSource: false,  // 主源里的地址（iconURL）是否也套镜像；默认用 GitHub 原始地址
   localize: false,       // 是否把英文描述/更新日志翻成简体中文（需要配 LLM）
   watch: [],             // 初始仓库列表
+  sort: 'name',          // 源内应用排序：name=按名称升序（默认），added=按添加时间
 };
 // 允许范围：太短会疯狂打 GitHub API，太长客户端永远看不到更新
 const MIN_TTL = 30;
@@ -52,6 +53,10 @@ const PROXY_IN_SOURCE_KEY = 'config:proxyInSource';
 const LOCALIZE_KEY = 'config:localize';
 // LLM 配置（JSON）：{ baseURL, model, apiKey }。apiKey 永远不回传前端，只给 status
 const LLM_KEY = 'config:llm';
+// 源内应用排序方式：'name' 按名称升序 / 'added' 按添加时间
+const SORT_KEY = 'config:sort';
+// 每个仓库的添加时间（JSON：{ 'owner/repo': 毫秒时间戳 }），按添加时间排序用
+const ADDED_KEY = 'config:addedAt';
 
 async function getWatch(env) {
   if (env.CACHE) {
@@ -107,7 +112,48 @@ async function setProxy(env, prefix) {
 
 async function setWatch(env, list) {
   if (!env.CACHE) throw new Error('没有绑定 KV，无法运行时修改');
+  const old = await getWatch(env);
   await env.CACHE.put(CACHE_KEY, list.join(','));
+  // 维护添加时间：新仓库记现在（同批按顺序递增 1ms 保序），移除的删掉；
+  // 老仓库没有记录时按当前列表顺序补一个基准时间，之后就稳定了
+  try {
+    const added = await getAddedAt(env);
+    const now = Date.now();
+    let changed = false;
+    list.forEach((repo, i) => {
+      if (!added[repo]) { added[repo] = old.includes(repo) ? now - (list.length - i) * 1000 : now + i; changed = true; }
+    });
+    for (const repo of Object.keys(added)) {
+      if (!list.includes(repo)) { delete added[repo]; changed = true; }
+    }
+    if (changed) await env.CACHE.put(ADDED_KEY, JSON.stringify(added));
+  } catch {}
+}
+
+async function getAddedAt(env) {
+  if (!env.CACHE) return {};
+  try {
+    const raw = await env.CACHE.get(ADDED_KEY);
+    const j = raw ? JSON.parse(raw) : {};
+    return j && typeof j === 'object' ? j : {};
+  } catch { return {}; }
+}
+
+async function getSort(env) {
+  if (env.CACHE) {
+    try {
+      const v = await env.CACHE.get(SORT_KEY);
+      if (v === 'name' || v === 'added') return v;
+    } catch {}
+  }
+  return DEFAULTS.sort;
+}
+
+async function setSort(env, mode) {
+  if (!env.CACHE) throw new Error('没有绑定 KV，无法运行时修改');
+  const v = mode === 'added' ? 'added' : 'name';
+  await env.CACHE.put(SORT_KEY, v);
+  return v;
 }
 async function setExclude(env, list) {
   if (!env.CACHE) throw new Error('没有绑定 KV，无法运行时修改');
@@ -361,4 +407,5 @@ export {
   getAutoProxy, setAutoProxy,
   getProxyInSource, setProxyInSource,
   getLocalize, setLocalize, getLlm, setLlm, getLlmStatus,
+  getSort, setSort, getAddedAt,
 };

@@ -1,5 +1,5 @@
 import { buildSource, buildApp, findIcon, fallbackIcon } from './src/source.mjs';
-import { DEFAULTS, getToken, setToken, getTokenStatus, getWatch, getExclude, setWatch, setExclude, getFeeds, setFeeds, getProxy, setProxy, getTtl, setTtl, getName, setName, getIcon, setIcon, getUploadedIcon, setUploadedIcon, getPrerelease, setPrerelease } from './src/watch.mjs';
+import { DEFAULTS, getToken, setToken, getTokenStatus, getWatch, getExclude, setWatch, setExclude, getFeeds, setFeeds, getProxy, setProxy, getTtl, setTtl, getName, setName, getIcon, setIcon, getUploadedIcon, setUploadedIcon, getPrerelease, setPrerelease, getSort, setSort, getAddedAt } from './src/watch.mjs';
 import { fetchFeed, mergeFeeds } from './src/feeds.mjs';
 import { parseImport } from './src/parse.mjs';
 import { normalizePrefix, benchMirror } from './src/proxy.mjs';
@@ -314,6 +314,7 @@ async function build(repos, env, opts = {}) {
     if (r.app) {
       const app = r.app;
       if (!app.iconURL) app.iconURL = fallbackIcon(repos[i]) || '';
+      app._repo = repos[i];
       apps.push(app);
     } else if (r.cached) {
       // 负缓存命中（之前确认过没有 ipa）：不再重复报错，保持源描述干净
@@ -332,6 +333,24 @@ async function build(repos, env, opts = {}) {
     apps.length = 0;
     apps.push(...merged.apps);
     feedErrors = merged.errors;
+  }
+
+  // 源内排序（服务端设置）：name=按名称升序（默认），added=按添加时间。
+  // 外部源合并进来的应用没有添加记录，按名称排在同组内、整体靠后。
+  {
+    const sortMode = await getSort(env);
+    if (sortMode === 'added') {
+      const addedAt = await getAddedAt(env);
+      const order = new Map(repos.map((r, i) => [r, i]));
+      apps.sort((a, b) => {
+        const ta = a._repo ? (addedAt[a._repo] ?? order.get(a._repo) ?? 0) : Number.MAX_SAFE_INTEGER;
+        const tb = b._repo ? (addedAt[b._repo] ?? order.get(b._repo) ?? 0) : Number.MAX_SAFE_INTEGER;
+        return ta - tb || String(a.name || '').localeCompare(String(b.name || ''), 'zh');
+      });
+    } else {
+      apps.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'zh'));
+    }
+    apps.forEach((a) => delete a._repo);
   }
 
   // 描述本地化（可选开关，默认关）：把英文的应用描述 / 更新日志翻成简体中文。
@@ -673,6 +692,8 @@ export default {
       let autoProxy = await getAutoProxy(env);
       let proxyInSource = await getProxyInSource(env);
       let localize = await getLocalize(env);
+      let sortMode = await getSort(env);
+      const oldSortMode = sortMode;
       let backupChanged = false;
       let proxyInSourceChanged = false;
       let localizeChanged = false;
@@ -713,6 +734,10 @@ export default {
           try { sourceIcon = await setIcon(env, body.icon); if (sourceIcon) await setUploadedIcon(env, null); } catch (e) {
             return new Response(JSON.stringify({ error: String((e && e.message) || e) }), { status: 400, headers: cors });
           }
+        }
+        // 源内排序方式
+        if (body.sort === 'name' || body.sort === 'added') {
+          sortMode = await setSort(env, body.sort);
         }
         // 是否包含预发布
         if (typeof body.prerelease === 'boolean') {
@@ -870,7 +895,7 @@ export default {
 
         // 这次改动有没有影响「源内容」？只换了镜像 / 自动镜像 / 备份 / TTL 之类的，
         // 源输出的内容完全没变 → 不需要重建源（也就看不到「保存后转圈重建」）。
-        const contentChanged = proxyInSourceChanged || localizeChanged || (llmChanged && localize) || JSON.stringify([oldWatch, oldExclude, oldFeeds, oldName, oldIcon, oldPrerelease])
+        const contentChanged = proxyInSourceChanged || localizeChanged || (llmChanged && localize) || oldSortMode !== sortMode || JSON.stringify([oldWatch, oldExclude, oldFeeds, oldName, oldIcon, oldPrerelease])
           !== JSON.stringify([watch, exclude, feeds, sourceName, sourceIcon, prerelease]);
         const needRebuild = contentChanged || op !== 'save';
 
@@ -915,7 +940,7 @@ export default {
         try { if (rebuild) ctx.waitUntil(rebuild); } catch { /* 不支持 waitUntil 就让它自己跑完 */ }
       }
       return new Response(JSON.stringify({
-        op, watch, exclude, feeds, proxy, ttl, name: sourceName, icon: sourceIcon,
+        op, watch, exclude, feeds, proxy, ttl, name: sourceName, icon: sourceIcon, sort: sortMode,
         iconUploaded: !!(await getUploadedIcon(env)),
         iconUpdatedAt: (await getUploadedIcon(env))?.updatedAt || 0, prerelease,
         token: await getTokenStatus(env),
