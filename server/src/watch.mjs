@@ -10,6 +10,7 @@
 // 所有默认值集中在这里，改一处即可（改完要重新部署/重建镜像）
 const DEFAULTS = {
   name: 'My Apps',       // 源名称
+  icon: '',              // 源图标地址（空 = 用本站默认图标 /icon.png）
   ttl: 600,              // 主源缓存秒数（10 分钟）
   prerelease: false,     // 是否包含预发布版本
   proxy: '',             // GitHub 镜像前缀（空 = 直连）
@@ -33,6 +34,8 @@ const PROXY_KEY = 'config:proxy';
 const TTL_KEY = 'config:ttl';
 // 源名称（显示在 AltStore 里的标题）
 const NAME_KEY = 'config:name';
+// 源图标地址（空 = 默认图标 /icon.png）
+const ICON_KEY = 'config:icon';
 // 是否包含预发布版本（'1' = 包含）
 const PRERELEASE_KEY = 'config:prerelease';
 // GitHub token（明文存在 DATA_DIR 下的 KV 文件里）
@@ -150,6 +153,26 @@ async function setName(env, name) {
   if (!v) await env.CACHE.delete(NAME_KEY);
   else await env.CACHE.put(NAME_KEY, v);
   return v || DEFAULTS.name;
+}
+
+// 源图标：KV config:icon → 默认空（用本站 /icon.png）
+async function getIcon(env) {
+  if (env.CACHE) {
+    try {
+      const v = await env.CACHE.get(ICON_KEY);
+      if (v !== null) return String(v).trim();
+    } catch {}
+  }
+  return DEFAULTS.icon;
+}
+
+async function setIcon(env, icon) {
+  if (!env.CACHE) throw new Error('没有绑定 KV，无法运行时修改');
+  const v = String(icon || '').trim();
+  if (v && !/^https?:\/\//i.test(v)) throw new Error('图标地址必须是 http/https 链接，留空则用默认图标');
+  if (!v) await env.CACHE.delete(ICON_KEY);
+  else await env.CACHE.put(ICON_KEY, v);
+  return v;
 }
 
 // 是否包含预发布：KV config:prerelease → 环境变量 INCLUDE_PRERELEASE → 默认不包含
@@ -313,7 +336,7 @@ async function setBackup(env, on) {
 export {
   DEFAULTS,
   getWatch, getExclude, setWatch, setExclude, getFeeds, setFeeds, getProxy, setProxy,
-  getTtl, setTtl, getName, setName, getPrerelease, setPrerelease,
+  getTtl, setTtl, getName, setName, getIcon, setIcon, getPrerelease, setPrerelease,
   getToken, setToken, getTokenStatus,
   getBackup, setBackup,
   getAutoProxy, setAutoProxy,

@@ -185,6 +185,9 @@
         [sections addObject:@[
             [self row:@"name" title:@"源名称" value:config.name
                symbol:@"textformat" color:UIColor.systemIndigoColor disclosure:YES],
+            [self row:@"icon" title:@"源图标"
+                value:config.icon.length > 0 ? @"自定义" : @"默认"
+               symbol:@"photo" color:UIColor.systemPinkColor disclosure:YES],
             [self switchRow:@"prerelease" title:@"包含预发布版本"
                      symbol:@"flask" color:UIColor.systemOrangeColor
                          on:config.prerelease enabled:YES],
@@ -373,6 +376,8 @@
         [self openWebAdmin];
     } else if ([key isEqualToString:@"name"]) {
         [self editSourceName];
+    } else if ([key isEqualToString:@"icon"]) {
+        [self editSourceIcon];
     } else if ([key isEqualToString:@"ttl"]) {
         [self editTTL];
     } else if ([key isEqualToString:@"refresh"]) {
@@ -452,6 +457,33 @@
             return NO;
         }
         [weakSelf saveBody:@{@"name": name} toast:@"源名称已更新"];
+        return YES;
+    };
+    [self presentForm:form];
+}
+
+- (void)editSourceIcon {
+    ABFormField *field = [ABFormField fieldWithKey:@"icon" title:@"图标地址"];
+    field.value = self.config.icon;
+    field.placeholder = @"留空用默认图标";
+    field.keyboardType = UIKeyboardTypeURL;
+    field.footer = @"显示在 AltStore / SideStore 源列表和本客户端首页的图标。留空使用服务端默认图标，也可以填任意 http/https 图片链接。";
+    ABFormViewController *form = [ABFormViewController new];
+    form.formTitle = @"源图标";
+    form.fields = @[field];
+    __weak typeof(self) weakSelf = self;
+    __weak ABFormViewController *weakForm = form;
+    form.onSave = ^BOOL(NSDictionary<NSString *, NSString *> *values) {
+        NSString *icon = [values[@"icon"] stringByTrimmingCharactersInSet:
+                          NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (icon.length > 0 &&
+            ![icon.lowercaseString hasPrefix:@"http://"] &&
+            ![icon.lowercaseString hasPrefix:@"https://"]) {
+            [ABToast show:@"图标地址必须是 http/https 链接" inView:weakForm.view];
+            return NO;
+        }
+        [weakSelf saveBody:@{@"icon": icon}
+                     toast:icon.length > 0 ? @"源图标已更新" : @"已恢复默认图标"];
         return YES;
     };
     [self presentForm:form];

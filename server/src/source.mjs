@@ -341,7 +341,7 @@ export async function buildSource(repos, opts = {}) {
     description:
       '自动把 GitHub 上带 .ipa 的 Release 转成 AltStore / SideStore 源。' +
       (errors.length ? `\n\n暂不可用：${errors.map((e) => `${e.repo}（${e.error}）`).join('；')}` : ''),
-    iconURL: 'https://avatars.githubusercontent.com/gh',
+    iconURL: '/icon.png',
     tintColor: '1F6FEB',
     apps,
     news: [],

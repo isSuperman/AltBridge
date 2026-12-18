@@ -1,5 +1,5 @@
 import { buildSource, buildApp, findIcon, fallbackIcon } from './src/source.mjs';
-import { DEFAULTS, getToken, setToken, getTokenStatus, getWatch, getExclude, setWatch, setExclude, getFeeds, setFeeds, getProxy, setProxy, getTtl, setTtl, getName, setName, getPrerelease, setPrerelease } from './src/watch.mjs';
+import { DEFAULTS, getToken, setToken, getTokenStatus, getWatch, getExclude, setWatch, setExclude, getFeeds, setFeeds, getProxy, setProxy, getTtl, setTtl, getName, setName, getIcon, setIcon, getPrerelease, setPrerelease } from './src/watch.mjs';
 import { fetchFeed, mergeFeeds } from './src/feeds.mjs';
 import { parseImport } from './src/parse.mjs';
 import { normalizePrefix, benchMirror } from './src/proxy.mjs';
@@ -7,6 +7,7 @@ import { ADMIN_HTML, ADMIN_VERSION } from './src/admin.mjs';
 import { getBackup, setBackup, getAutoProxy, setAutoProxy, getProxyInSource, setProxyInSource, getLocalize, setLocalize, getLlm, setLlm, getLlmStatus } from './src/watch.mjs';
 import { localizeApps } from './src/localize.mjs';
 import { fetchMirrorList, getMirrorHealth } from './src/mirrors.mjs';
+import { defaultIconPng } from './src/source-icon.mjs';
 import { isAvailable as backupAvailable, backupState, backupIpa, listBackups, backupRoot, removeBackup, removeBackupFile, readBackupFile } from './src/backup.mjs';
 // worker.js — GitHub Release → AltStore/SideStore 源，跑在 Cloudflare Workers
 // 部署后：
@@ -82,7 +83,11 @@ function rebuildOnce(key, fn) {
 // 合成的图标在本地是相对地址（/icon/...）；客户端要的是绝对 URL。
 // 这里在输出时按请求的 origin 补全（缓存里存的仍是相对路径）。
 function absolutizeIcons(src, origin) {
-  if (!src || !Array.isArray(src.apps) || !origin) return src;
+  if (!src || !origin) return src;
+  if (typeof src.iconURL === 'string' && src.iconURL.startsWith('/')) {
+    src.iconURL = origin + src.iconURL;
+  }
+  if (!Array.isArray(src.apps)) return src;
   for (const a of src.apps) {
     if (typeof a.iconURL === 'string' && a.iconURL.startsWith('/')) {
       a.iconURL = origin + a.iconURL;
@@ -356,7 +361,7 @@ async function build(repos, env, opts = {}) {
     subtitle: 'GitHub Release → SideStore 应用源',
     description: '自动把 GitHub 上带 .ipa 的 Release 转成 AltStore / SideStore 源。' +
       (allErrors.length ? `\n\n暂不可用：${allErrors.map((e) => `${e.repo}（${e.error}）`).join('；')}` : ''),
-    iconURL: 'https://avatars.githubusercontent.com/gh',
+    iconURL: (await getIcon(env)) || '/icon.png',
     tintColor: '1F6FEB',
     apps,
     news: [],
@@ -503,6 +508,12 @@ export default {
     }
 
     // 管理页版本号（前端用它判断自己是不是旧页面）
+    // 源的默认图标：内嵌 PNG，不依赖外部图床；配置了自定义图标时源里用自定义地址
+    if (path === 'icon.png') {
+      return new Response(defaultIconPng(), {
+        headers: { ...cors, 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' },
+      });
+    }
     if (path === 'admin/version') {
       return new Response(JSON.stringify({ version: ADMIN_VERSION }), {
         headers: { ...cors, 'content-type': 'application/json', 'cache-control': 'no-store' },
@@ -613,6 +624,7 @@ export default {
       let proxy = normalizePrefix(await getProxy(env));
       let ttl = await getTtl(env);
       let sourceName = await getName(env);
+      let sourceIcon = await getIcon(env);
       let prerelease = await getPrerelease(env);
       let backupOn = await getBackup(env);
       let autoProxy = await getAutoProxy(env);
@@ -628,6 +640,7 @@ export default {
       const oldFeeds = [...feeds];
       const oldProxy = proxy;
       const oldName = sourceName;
+      const oldIcon = sourceIcon;
       const oldPrerelease = prerelease;
       let imported = null;
       let op = url.searchParams.get('op') || 'list';
@@ -651,6 +664,12 @@ export default {
         // 源名称
         if (typeof body.name === 'string') {
           sourceName = await setName(env, body.name);
+        }
+        // 源图标地址（空字符串 = 恢复默认图标 /icon.png）
+        if (typeof body.icon === 'string') {
+          try { sourceIcon = await setIcon(env, body.icon); } catch (e) {
+            return new Response(JSON.stringify({ error: String((e && e.message) || e) }), { status: 400, headers: cors });
+          }
         }
         // 是否包含预发布
         if (typeof body.prerelease === 'boolean') {
@@ -808,8 +827,8 @@ export default {
 
         // 这次改动有没有影响「源内容」？只换了镜像 / 自动镜像 / 备份 / TTL 之类的，
         // 源输出的内容完全没变 → 不需要重建源（也就看不到「保存后转圈重建」）。
-        const contentChanged = proxyInSourceChanged || localizeChanged || (llmChanged && localize) || JSON.stringify([oldWatch, oldExclude, oldFeeds, oldName, oldPrerelease])
-          !== JSON.stringify([watch, exclude, feeds, sourceName, prerelease]);
+        const contentChanged = proxyInSourceChanged || localizeChanged || (llmChanged && localize) || JSON.stringify([oldWatch, oldExclude, oldFeeds, oldName, oldIcon, oldPrerelease])
+          !== JSON.stringify([watch, exclude, feeds, sourceName, sourceIcon, prerelease]);
         const needRebuild = contentChanged || op !== 'save';
 
         // 重建主源并写回 —— 放后台做（不 await）。
@@ -837,6 +856,7 @@ export default {
                 _cfgRepos: visible.join(','),
                 _cfgFeeds: feeds.length ? feeds.join(',') : '',
                 _cfgName: sourceName,
+                _cfgIcon: sourceIcon,
               };
               await env.CACHE.put(srcKey, JSON.stringify(payload, null, 2), { expirationTtl: ttl });
             } else {
@@ -852,7 +872,7 @@ export default {
         try { if (rebuild) ctx.waitUntil(rebuild); } catch { /* 不支持 waitUntil 就让它自己跑完 */ }
       }
       return new Response(JSON.stringify({
-        op, watch, exclude, feeds, proxy, ttl, name: sourceName, prerelease,
+        op, watch, exclude, feeds, proxy, ttl, name: sourceName, icon: sourceIcon, prerelease,
         token: await getTokenStatus(env),
         defaults: DEFAULTS,
         backup: backupOn,
@@ -910,7 +930,7 @@ export default {
             identifier: 'io.github.gh-source.empty',
             subtitle: '还没有添加仓库',
             description: '还没有添加仓库。到 /admin 页面用管理密钥登录后添加。',
-            iconURL: 'https://avatars.githubusercontent.com/gh', tintColor: '1F6FEB', apps: [], news: [],
+            iconURL: (await getIcon(env)) || `${url.origin}/icon.png`, tintColor: '1F6FEB', apps: [], news: [],
             generatedAt: new Date().toISOString(),
           };
           return new Response(JSON.stringify(empty, null, 2), { headers: cors });
@@ -919,7 +939,7 @@ export default {
         // 否则每改一次配置就多一个旧键，既占 KV 又要靠 TTL 慢慢清。
         // 内容里带上「这份缓存对应的配置」，读取时校验，不一致就当没命中。
         key = `src:main:${pre}${mode}`;
-        srcMeta = { repos: repos.join(','), feeds: feedList.join(','), name: srcName };
+        srcMeta = { repos: repos.join(','), feeds: feedList.join(','), name: srcName, icon: await getIcon(env) };
       }
 
       const force = path === 'refresh';
@@ -940,12 +960,14 @@ export default {
             const ok = !srcMeta || (
               parsed._cfgRepos === srcMeta.repos &&
               parsed._cfgFeeds === srcMeta.feeds &&
-              parsed._cfgName === srcMeta.name
+              parsed._cfgName === srcMeta.name &&
+              (parsed._cfgIcon || '') === srcMeta.icon
             );
             if (ok) {
               delete parsed._cfgRepos;
               delete parsed._cfgFeeds;
               delete parsed._cfgName;
+              delete parsed._cfgIcon;
               stale = parsed;
               expired = typeof env.CACHE.isExpired === 'function' ? env.CACHE.isExpired(key) : false;
             }
@@ -964,6 +986,7 @@ export default {
                 fresh._cfgRepos = srcMeta.repos;
                 fresh._cfgFeeds = srcMeta.feeds;
                 fresh._cfgName = srcMeta.name;
+                fresh._cfgIcon = srcMeta.icon;
               }
               await env.CACHE.put(key, JSON.stringify(fresh, null, 2), { expirationTtl: ttl });
             } catch {}
@@ -990,6 +1013,7 @@ export default {
         src._cfgRepos = srcMeta.repos;
         src._cfgFeeds = srcMeta.feeds;
         src._cfgName = srcMeta.name;
+        src._cfgIcon = srcMeta.icon;
       }
       const body = JSON.stringify(src, null, 2);
       // 缓存里存的指纹字段不能返回给客户端
@@ -998,6 +1022,7 @@ export default {
         delete c._cfgRepos;
         delete c._cfgFeeds;
         delete c._cfgName;
+        delete c._cfgIcon;
         return absolutizeIcons(c, url.origin);
       })(), null, 2);
       // 不完整的结果不写缓存：下次请求会把漏掉的仓库补上

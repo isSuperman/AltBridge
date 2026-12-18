@@ -480,6 +480,15 @@ nav.seg button.on{background:var(--accent-soft);color:var(--accent);font-weight:
       </div>
       <div id="nameMsg" class="msg"></div>
       <div class="hint">显示在 AltStore / SideStore 里的标题。</div>
+      <label class="block" for="iconInput" style="margin-top:16px">源图标</label>
+      <div class="row nowrap">
+        <img id="iconPreview" alt="" style="width:40px;height:40px;border-radius:10px;flex:0 0 auto;background:var(--card-2)">
+        <input id="iconInput" class="grow" placeholder="留空用默认图标（本站 /icon.png）">
+        <button id="iconSaveBtn">保存</button>
+        <button id="iconResetBtn" class="ghost">默认</button>
+      </div>
+      <div id="iconMsg" class="msg"></div>
+      <div class="hint">显示在 AltStore / SideStore 源列表里的图标。留空用本站默认图标，也可以填任意 http/https 图片链接。</div>
     </div>
 
     <div class="card">
@@ -892,6 +901,7 @@ async function load(quiet) {
     state.proxy = j.proxy || '';
     state.ttl = j.ttl || 600;
     state.name = j.name || '';
+    state.icon = j.icon || '';
     state.prerelease = !!j.prerelease;
     state.backup = !!j.backup;
     state.autoProxy = !!j.autoProxy;
@@ -927,7 +937,7 @@ async function save(note) {
   try {
     const j = await api('/config', {
       method: 'POST',
-      body: JSON.stringify({ watch: state.watch, exclude: state.exclude, feeds: state.feeds, proxy: state.proxy, ttl: state.ttl, name: state.name, prerelease: state.prerelease, backup: state.backup, autoProxy: state.autoProxy, proxyInSource: state.proxyInSource, localize: state.localize }),
+      body: JSON.stringify({ watch: state.watch, exclude: state.exclude, feeds: state.feeds, proxy: state.proxy, ttl: state.ttl, name: state.name, icon: state.icon || '', prerelease: state.prerelease, backup: state.backup, autoProxy: state.autoProxy, proxyInSource: state.proxyInSource, localize: state.localize }),
     });
     checkVersion(j);
     state.watch = j.watch;
@@ -936,6 +946,7 @@ async function save(note) {
     state.proxy = j.proxy || '';
     state.ttl = j.ttl || 600;
     state.name = j.name || '';
+    state.icon = j.icon || '';
     state.prerelease = !!j.prerelease;
     state.backup = !!j.backup;
     state.autoProxy = !!j.autoProxy;
@@ -1390,7 +1401,22 @@ function renderName() {
   msg($('nameMsg'), isDefault
     ? '当前使用默认值：「' + (d.name || 'My Apps') + '」'
     : '已自定义：' + (state.name || ''), '');
+  $('iconInput').value = state.icon || '';
+  $('iconPreview').src = state.icon || '/icon.png';
+  msg($('iconMsg'), state.icon ? '已自定义图标' : '当前使用默认图标', '');
 }
+$('iconSaveBtn').onclick = async () => {
+  const v = $('iconInput').value.trim();
+  if (v && !/^https?:\/\//i.test(v)) { msg($('iconMsg'), '图标地址必须是 http/https 链接', 'err'); return; }
+  state.icon = v;
+  if (await save('正在保存源图标…')) { renderName(); toast('源图标已保存', 'ok'); }
+};
+$('iconResetBtn').onclick = async () => {
+  $('iconInput').value = '';
+  state.icon = '';
+  if (await save('正在恢复默认图标…')) { renderName(); toast('已恢复默认图标', 'ok'); }
+};
+$('iconInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('iconSaveBtn').click(); });
 $('nameSaveBtn').onclick = async () => {
   const v = $('nameInput').value.trim();
   if (!v) { msg($('nameMsg'), '源名称不能为空', 'err'); return; }

@@ -127,6 +127,7 @@ static NSArray<NSString *> *ABStringArray(id value) {
     config.proxy = ABString(dict[@"proxy"]) ?: @"";
     config.ttl = (NSInteger)ABLongLong(dict[@"ttl"]);
     config.name = ABString(dict[@"name"]) ?: @"My Apps";
+    config.icon = ABString(dict[@"icon"]) ?: @"";
     config.prerelease = ABBool(dict[@"prerelease"]);
     config.backup = ABBool(dict[@"backup"]);
     config.backupAvailable = ABBool(dict[@"backupAvailable"]);
