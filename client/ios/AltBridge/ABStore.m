@@ -68,7 +68,12 @@ static NSString *const kTokenAccount = @"github-token";
 }
 
 - (BOOL)localMode {
-    return [NSUserDefaults.standardUserDefaults boolForKey:@"ab.localMode"];
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if ([defaults objectForKey:@"ab.localMode"] == nil) {
+        // 默认本地模式；已连接过服务端的老用户保持服务端模式
+        return !self.isConnected;
+    }
+    return [defaults boolForKey:@"ab.localMode"];
 }
 - (void)setLocalMode:(BOOL)localMode {
     [NSUserDefaults.standardUserDefaults setBool:localMode forKey:@"ab.localMode"];

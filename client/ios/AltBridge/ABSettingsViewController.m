@@ -52,7 +52,7 @@
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"服务端";
+    self.title = ABStore.shared.localMode ? @"设置" : @"服务端";
     self.navigationController.navigationBar.prefersLargeTitles = YES;
     UIRefreshControl *refresh = [UIRefreshControl new];
     [refresh addTarget:self action:@selector(reloadData)
@@ -183,17 +183,27 @@
         [server addObject:[self row:@"connect" title:@"连接服务器" value:@"未连接"
                              symbol:@"server.rack" color:ABTheme.accentColor disclosure:YES]];
     }
-    // 本地模式开关（与服务端模式二选一，本地仓库/订阅源存在手机上）
-    [server addObject:[self switchRow:@"localMode" title:@"本地模式（不连服务端）"
-                               symbol:@"bag" color:UIColor.systemOrangeColor
-                                   on:ABStore.shared.localMode enabled:YES]];
     if (ABStore.shared.localMode) {
+        // 本地模式：只显示本地相关 + 配置服务端的入口，服务端管理配置好才出现
+        [server removeAllObjects];
         [server addObject:[self row:@"localToken" title:@"GitHub Token"
                               value:ABStore.shared.githubToken.length > 0 ? @"已设置" : @"未设置"
                              symbol:@"key" color:UIColor.systemGrayColor disclosure:YES]];
+        [server addObject:[self row:@"connect" title:@"配置 AltBridge 服务端"
+                              value:connected ? @"已配置" : @"未配置"
+                             symbol:@"server.rack" color:ABTheme.accentColor disclosure:YES]];
+        if (connected) {
+            [server addObject:[self switchRow:@"localMode" title:@"本地模式"
+                                       symbol:@"bag" color:UIColor.systemOrangeColor
+                                           on:YES enabled:YES]];
+        }
+    } else {
+        [server addObject:[self switchRow:@"localMode" title:@"本地模式"
+                                   symbol:@"bag" color:UIColor.systemOrangeColor
+                                       on:NO enabled:YES]];
     }
     [sections addObject:server];
-    [titles addObject:@""];
+    [titles addObject:ABStore.shared.localMode ? @"本地" : @""];
     [footers addObject:ABStore.shared.localMode
         ? @"本地模式直连 GitHub Release，仓库和订阅源存在手机上；填 GitHub Token 可提高接口限额。"
         : (connected ? @"管理密钥只保存在这台设备的钥匙串里。"

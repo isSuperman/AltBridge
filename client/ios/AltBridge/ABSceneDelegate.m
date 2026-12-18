@@ -6,6 +6,10 @@
 #import "ABConnectViewController.h"
 #import "ABStore.h"
 
+@interface ABSceneDelegate ()
+@property (nonatomic, strong) UITabBarController *tabs;
+@end
+
 @implementation ABSceneDelegate
 
 - (UINavigationController *)navWithRoot:(UIViewController *)root
@@ -27,17 +31,11 @@
     self.window = [[UIWindow alloc] initWithWindowScene:windowScene];
 
     UITabBarController *tabs = [UITabBarController new];
-    tabs.viewControllers = @[
-        [self navWithRoot:[ABBrowseViewController new]
-                    title:@"源应用" symbol:@"rectangle.stack" selectedSymbol:@"rectangle.stack.fill"],
-        [self navWithRoot:[ABReposViewController new]
-                    title:@"收录" symbol:@"chevron.left.forwardslash.chevron.right"
-           selectedSymbol:@"chevron.left.forwardslash.chevron.right"],
-        [self navWithRoot:[ABBackupsViewController new]
-                    title:@"备份" symbol:@"externaldrive" selectedSymbol:@"externaldrive.fill"],
-        [self navWithRoot:[ABSettingsViewController new]
-                    title:@"服务端" symbol:@"server.rack" selectedSymbol:@"server.rack"],
-    ];
+    self.tabs = tabs;
+    [self rebuildTabs];
+    [NSNotificationCenter.defaultCenter addObserver:self
+        selector:@selector(rebuildTabs)
+            name:ABConnectionDidChangeNotification object:nil];
     // iOS 26 液态玻璃：滚动时标签栏自动收缩（老 SDK 编译，用 selector 守卫调用）
     if ([tabs respondsToSelector:NSSelectorFromString(@"setTabBarMinimizeBehavior:")]) {
         NSMethodSignature *sig = [tabs methodSignatureForSelector:
@@ -52,15 +50,30 @@
     self.window.rootViewController = tabs;
     [self.window makeKeyAndVisible];
 
-    // 首次打开且没连接过：直接把连接页推到面前（可关掉先逛）
-    if (!ABStore.shared.isConnected && !ABStore.shared.demoMode && !ABStore.shared.localMode) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            ABConnectViewController *connect = [ABConnectViewController new];
-            UINavigationController *nav = [[UINavigationController alloc]
-                initWithRootViewController:connect];
-            [tabs presentViewController:nav animated:YES completion:nil];
-        });
+}
+
+/// 本地模式：商店 / 收录 / 设置；配置了服务端后才出现备份与服务端管理
+- (void)rebuildTabs {
+    BOOL local = ABStore.shared.localMode;
+    NSUInteger selected = self.tabs.selectedIndex;
+    NSMutableArray *controllers = [NSMutableArray array];
+    [controllers addObject:[self navWithRoot:[ABBrowseViewController new]
+        title:local ? @"商店" : @"源应用"
+        symbol:local ? @"bag" : @"rectangle.stack"
+        selectedSymbol:local ? @"bag.fill" : @"rectangle.stack.fill"]];
+    [controllers addObject:[self navWithRoot:[ABReposViewController new]
+        title:@"收录" symbol:@"chevron.left.forwardslash.chevron.right"
+        selectedSymbol:@"chevron.left.forwardslash.chevron.right"]];
+    if (!local) {
+        [controllers addObject:[self navWithRoot:[ABBackupsViewController new]
+            title:@"备份" symbol:@"externaldrive" selectedSymbol:@"externaldrive.fill"]];
     }
+    [controllers addObject:[self navWithRoot:[ABSettingsViewController new]
+        title:local ? @"设置" : @"服务端"
+        symbol:local ? @"gearshape" : @"server.rack"
+        selectedSymbol:local ? @"gearshape.fill" : @"server.rack"]];
+    self.tabs.viewControllers = controllers;
+    self.tabs.selectedIndex = MIN(selected, controllers.count - 1);
 }
 
 @end

@@ -31,7 +31,7 @@ typedef NS_ENUM(NSInteger, ABReposSection) {
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"收录仓库";
+    self.title = ABStore.shared.localMode ? @"我的收录" : @"收录仓库";
     self.navigationController.navigationBar.prefersLargeTitles = YES;
     [self.tableView registerClass:ABRepoCell.class forCellReuseIdentifier:@"repo"];
 
