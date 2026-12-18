@@ -56,8 +56,9 @@ if [ -n "${ACTOOL:-}" ]; then
   mkdir -p "$OUT_DIR/assets"
   "$ACTOOL" AltBridge/Assets.xcassets --compile "$OUT_DIR/assets" \
     --platform iphoneos --minimum-deployment-target "$MIN_IOS" \
-    --target-device iphone --target-device ipad >/dev/null
+    --target-device iphone --target-device ipad --app-icon AppIcon >/dev/null
   cp "$OUT_DIR/assets/Assets.car" "$APP_DIR/"
+  cp "$OUT_DIR"/assets/AppIcon*.png "$APP_DIR/" 2>/dev/null || true
 elif [ -f AltBridge/Assets.car ]; then
   cp AltBridge/Assets.car "$APP_DIR/"
 fi
