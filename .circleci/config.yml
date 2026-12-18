@@ -1,7 +1,7 @@
 # CircleCI 配置 — 构建 AltBridge 的 Docker 镜像并上传到 GitHub Release
 #
 # 触发方式（按需运行，普通 push 不构建、不消耗额度）：
-#   1. 打 tag：git tag server-v2.1.0 && git push origin server-v2.1.0
+#   1. 打 tag：git tag server-v1.0.0 && git push origin server-v1.0.0
 #   2. 或网页点 "Run pipeline" → 把参数 build 选成 true（快照构建）
 #
 # 命名规范（与 iOS 的 ios-v* / AltBridge-iOS-<版本>.ipa 对应）：
@@ -58,7 +58,7 @@ jobs:
       - run:
           name: 确定版本与产物名
           command: |
-            # server-v2.1.0 → 2.1.0；手动快照 → 日期时间
+            # server-v1.0.0 → 1.0.0；手动快照 → 日期时间
             if [ -n "$CIRCLE_TAG" ]; then
               VERSION="${CIRCLE_TAG#server-v}"
             else
