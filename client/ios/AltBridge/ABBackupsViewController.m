@@ -12,6 +12,7 @@
 @property (nonatomic, strong, nullable) NSError *loadError;
 @property (nonatomic, assign) BOOL loading;
 @property (nonatomic, strong, nullable) UIProgressView *downloadProgress;
+@property (nonatomic, strong, nullable) NSDictionary<NSString *, NSString *> *iconURLs; // bundleId -> iconURL（从源里匹配）
 @end
 
 @implementation ABBackupsViewController
@@ -60,6 +61,20 @@
     }
     if (self.loading) return;
     self.loading = YES;
+    // 顺带拉一次源，用 bundleId 匹配每个备份应用的图标（失败不影响备份列表）
+    __weak typeof(self) weakSelf0 = self;
+    [ABAPIClient.shared fetchSourceForceRefresh:NO
+        completion:^(ABSource *source, NSError *error) {
+            if (!source) return;
+            NSMutableDictionary *map = [NSMutableDictionary dictionary];
+            for (ABSourceApp *app in source.apps) {
+                if (app.bundleIdentifier.length > 0 && app.iconURL.length > 0) {
+                    map[app.bundleIdentifier] = app.iconURL;
+                }
+            }
+            weakSelf0.iconURLs = map;
+            [weakSelf0.tableView reloadData];
+        }];
     __weak typeof(self) weakSelf = self;
     [ABAPIClient.shared fetchBackupsWithCompletion:
         ^(NSArray<ABBackupApp *> *items, BOOL enabled, NSString *root, NSError *error) {
@@ -133,11 +148,42 @@
     return (NSInteger)self.items[section - 1].versions.count;
 }
 
-- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+- (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
+    return section == 0 ? UITableViewAutomaticDimension : 46;
+}
+
+- (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
     if (section == 0) return nil;
     ABBackupApp *app = self.items[section - 1];
-    return [NSString stringWithFormat:@"%@ · %@", app.name,
-            [ABTheme formatBytes:app.size]];
+    UIView *header = [UIView new];
+    ABIconView *icon = [ABIconView new];
+    icon.translatesAutoresizingMaskIntoConstraints = NO;
+    NSString *iconURL = self.iconURLs[app.bundleIdentifier];
+    [icon setIconURL:iconURL.length > 0 ? [NSURL URLWithString:iconURL] : nil
+                name:app.name tintHex:nil];
+    UILabel *name = [UILabel new];
+    name.text = app.name;
+    name.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
+    name.adjustsFontForContentSizeCategory = YES;
+    UILabel *size = [UILabel new];
+    size.text = [ABTheme formatBytes:app.size];
+    size.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
+    size.textColor = UIColor.secondaryLabelColor;
+    size.adjustsFontForContentSizeCategory = YES;
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[icon, name, size]];
+    stack.axis = UILayoutConstraintAxisHorizontal;
+    stack.alignment = UIStackViewAlignmentCenter;
+    stack.spacing = 10;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    [header addSubview:stack];
+    [NSLayoutConstraint activateConstraints:@[
+        [icon.widthAnchor constraintEqualToConstant:30],
+        [icon.heightAnchor constraintEqualToConstant:30],
+        [stack.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:20],
+        [stack.trailingAnchor constraintLessThanOrEqualToAnchor:header.trailingAnchor constant:-20],
+        [stack.bottomAnchor constraintEqualToAnchor:header.bottomAnchor constant:-8],
+    ]];
+    return header;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
