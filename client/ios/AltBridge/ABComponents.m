@@ -1,4 +1,6 @@
 #import "ABTheme.h"
+#import "ABStore.h"
+#import "ABLocalSource.h"
 #import "ABComponents.h"
 
 @interface ABAppCell ()
@@ -427,6 +429,102 @@
             [NSThread sleepForTimeInterval:0.2];
         }
     });
+}
+
+@end
+
+@implementation ABRecommendedSourcesViewController {
+    NSMutableSet<NSString *> *_selected;
+}
+
++ (NSArray<NSDictionary *> *)sources {
+    return @[
+        @{@"name": @"AltStore 官方源", @"desc": @"AltStore / Delta 等官方应用",
+          @"url": @"https://apps.altstore.io"},
+        @{@"name": @"SideStore 官方源", @"desc": @"SideStore 官方应用",
+          @"url": @"https://apps.sidestore.io"},
+        @{@"name": @"Provenance", @"desc": @"多平台游戏模拟器",
+          @"url": @"https://provenance-emu.com/apps.json"},
+        @{@"name": @"OatmealDome", @"desc": @"DolphiniOS（GameCube / Wii 模拟器）",
+          @"url": @"https://altstore.oatmealdome.me"},
+        @{@"name": @"AppTesters", @"desc": @"社区 IPA 仓库，应用较多",
+          @"url": @"https://repository.apptesters.org"},
+    ];
+}
+
+- (instancetype)init {
+    self = [super initWithStyle:UITableViewStyleInsetGrouped];
+    if (self) _selected = [NSMutableSet set];
+    return self;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"推荐源";
+    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc]
+        initWithBarButtonSystemItem:UIBarButtonSystemItemCancel
+                             target:self action:@selector(cancelTapped)];
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc]
+        initWithTitle:@"订阅" style:UIBarButtonItemStyleDone
+               target:self action:@selector(subscribeTapped)];
+    self.navigationItem.rightBarButtonItem.enabled = NO;
+}
+
+- (void)cancelTapped { [self dismissViewControllerAnimated:YES completion:nil]; }
+
+- (void)subscribeTapped {
+    NSMutableArray *feeds = [ABStore.shared.localFeeds mutableCopy];
+    for (NSString *url in _selected) {
+        if (![feeds containsObject:url]) [feeds addObject:url];
+    }
+    ABStore.shared.localFeeds = feeds;
+    [ABLocalSource invalidateCache];
+    [ABTheme successHaptic];
+    __weak typeof(self) weakSelf = self;
+    [self dismissViewControllerAnimated:YES completion:^{
+        if (weakSelf.onSubscribed) weakSelf.onSubscribed();
+    }];
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return [self.class sources].count;
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    return @"常见可信源，勾选后订阅";
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    return @"订阅后应用会合并进商店列表，可在「收录」页随时取消订阅。";
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView
+         cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    NSDictionary *source = [self.class sources][indexPath.row];
+    UITableViewCell *cell = [UITableViewCell new];
+    UIListContentConfiguration *content = [UIListContentConfiguration subtitleCellConfiguration];
+    content.text = source[@"name"];
+    content.secondaryText = source[@"desc"];
+    cell.contentConfiguration = content;
+    BOOL subscribed = [ABStore.shared.localFeeds containsObject:source[@"url"]];
+    BOOL selected = [_selected containsObject:source[@"url"]];
+    cell.accessoryType = (subscribed || selected)
+        ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+    cell.selectionStyle = subscribed ? UITableViewCellSelectionStyleNone
+                                    : UITableViewCellSelectionStyleDefault;
+    if (subscribed) content.secondaryText = [source[@"desc"] stringByAppendingString:@" · 已订阅"];
+    cell.contentConfiguration = content;
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    NSString *url = [self.class sources][indexPath.row][@"url"];
+    if ([ABStore.shared.localFeeds containsObject:url]) return;
+    if ([_selected containsObject:url]) [_selected removeObject:url];
+    else [_selected addObject:url];
+    self.navigationItem.rightBarButtonItem.enabled = _selected.count > 0;
+    [tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
 }
 
 @end

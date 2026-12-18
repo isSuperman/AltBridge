@@ -50,4 +50,9 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)shareFrom:(UIViewController *)vc url:(NSString *)url name:(nullable NSString *)name;
 @end
 
+/// 内置推荐源选择（本地模式空状态 / 收录页入口）
+@interface ABRecommendedSourcesViewController : UITableViewController
+@property (nonatomic, copy, nullable) void (^onSubscribed)(void);
+@end
+
 NS_ASSUME_NONNULL_END

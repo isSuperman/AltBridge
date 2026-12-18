@@ -45,6 +45,10 @@ typedef NS_ENUM(NSInteger, ABReposSection) {
                             image:[UIImage systemImageNamed:@"link"]
                        identifier:nil
                           handler:^(__kindof UIAction *action) { [weakSelf addFeed]; }],
+        [UIAction actionWithTitle:@"推荐源"
+                            image:[UIImage systemImageNamed:@"star"]
+                       identifier:nil
+                          handler:^(__kindof UIAction *action) { [weakSelf recommendedSources]; }],
         [UIAction actionWithTitle:@"批量导入"
                             image:[UIImage systemImageNamed:@"square.and.arrow.down"]
                        identifier:nil
@@ -279,6 +283,19 @@ typedef NS_ENUM(NSInteger, ABReposSection) {
         return nil;
     }
     return [NSString stringWithFormat:@"%@/%@", owner, repo];
+}
+
+- (void)recommendedSources {
+    if (!ABStore.shared.localMode) {
+        [ABToast show:@"推荐源是本地模式功能" inView:self.view];
+        return;
+    }
+    ABRecommendedSourcesViewController *picker = [ABRecommendedSourcesViewController new];
+    __weak typeof(self) weakSelf = self;
+    picker.onSubscribed = ^{ [weakSelf reloadData]; };
+    UINavigationController *nav = [[UINavigationController alloc]
+        initWithRootViewController:picker];
+    [self presentViewController:nav animated:YES completion:nil];
 }
 
 - (void)addRepo {

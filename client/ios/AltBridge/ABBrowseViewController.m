@@ -234,6 +234,15 @@ typedef NS_ENUM(NSInteger, ABSortMode) {
     }];
 }
 
+- (void)presentRecommendedSources {
+    ABRecommendedSourcesViewController *picker = [ABRecommendedSourcesViewController new];
+    __weak typeof(self) weakSelf = self;
+    picker.onSubscribed = ^{ [weakSelf reloadData]; };
+    UINavigationController *nav = [[UINavigationController alloc]
+        initWithRootViewController:picker];
+    [self presentViewController:nav animated:YES completion:nil];
+}
+
 - (void)presentConnect {
     ABConnectViewController *connect = [ABConnectViewController new];
     UINavigationController *nav = [[UINavigationController alloc]
@@ -252,8 +261,9 @@ typedef NS_ENUM(NSInteger, ABSortMode) {
         ABStore.shared.localFeeds.count == 0) {
         empty = [[ABEmptyView alloc] initWithSymbol:@"bag"
             title:@"本地商店还是空的"
-            message:@"到「收录仓库」页添加 GitHub 仓库或订阅 AltStore 源地址，这里就会列出应用。"
-            actionTitle:nil];
+            message:@"订阅推荐源，或到「收录」页添加 GitHub 仓库，这里就会列出应用。"
+            actionTitle:@"选择推荐源"];
+        empty.actionHandler = ^{ [weakSelf presentRecommendedSources]; };
     } else if (!ABStore.shared.isConnected && !ABStore.shared.demoMode && !ABStore.shared.localMode) {
         empty = [[ABEmptyView alloc] initWithSymbol:@"server.rack"
             title:@"还没有连接服务器"
