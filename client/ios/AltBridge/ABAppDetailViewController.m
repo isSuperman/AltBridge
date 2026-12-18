@@ -227,7 +227,7 @@ typedef NS_ENUM(NSInteger, ABDetailSection) {
 - (UITableViewCell *)actionCellAtRow:(NSInteger)row {
     UITableViewCell *cell = [UITableViewCell new];
     if (row == 0) {
-        cell.contentConfiguration = [ABCells contentWithTitle:@"导入 LCSign（最新版）"
+        cell.contentConfiguration = [ABCells contentWithTitle:@"导入 LCSign"
                                                       subtitle:nil
                                                         symbol:@"square.and.arrow.down"
                                                          color:ABTheme.accentColor];
