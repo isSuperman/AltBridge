@@ -67,7 +67,7 @@ const REPO_FIXED_COST = 3;  // repo + releases + tree
 const COST_PER_VERSION = 2; // 每个版本读 IPA 要 2 个请求
 const MAX_VERSIONS = 1;     // 每个仓库只取最新版
 // 缓存结构版本：改了 app 的字段结构（比如 subtitle 规则）就 +1，旧的单仓库缓存自动失效
-const CACHE_SCHEMA = 11;  // 11: 更新日志里去掉「来源」（只在应用描述里出现一次）
+const CACHE_SCHEMA = 12;  // 12: 图标获取优化（散装图标/IPA 提取），失效旧头像缓存  // 11: 更新日志里去掉「来源」（只在应用描述里出现一次）
 // 正在重建中的主源（key → Promise）。
 // 改配置时后台会重建，同时前台请求进来也会重建 —— 不去重就会重复拉 GitHub。
 // 这里让所有触发方共用同一次构建。
@@ -181,7 +181,8 @@ async function buildOne(repo, env, plain, force, maxVersions = MAX_VERSIONS, pro
     if (!app.iconURL) app.iconURL = fallbackIcon(repo) || '';
     if (env.CACHE) {
       try {
-        await env.CACHE.put(key, JSON.stringify(app), { expirationTtl: PER_REPO_TTL });
+        const iconTtl = /avatars\.githubusercontent\.com/.test(app.iconURL || '') ? 600 : PER_REPO_TTL;
+        await env.CACHE.put(key, JSON.stringify(app), { expirationTtl: iconTtl });
       } catch {}
     }
     return { app, cost: REPO_FIXED_COST + app.versions.length * COST_PER_VERSION };

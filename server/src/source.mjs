@@ -8,7 +8,7 @@
 //   取不到时回退到 repo owner 的 avatar_url，再不济回退到 GitHub 的
 //   https://avatars.githubusercontent.com/<owner>（GitHub 会 302 到实际头像）。
 
-import { readInfoPlist, readCentralDirectory } from './ipa.mjs';
+import { readInfoPlist, readCentralDirectory, readEntryData, pickBundleIconEntry } from './ipa.mjs';
 import { parsePlist } from './bplist.mjs';
 import { normalizeMarkdown, toPlainText, toSubtitle, cleanMarkdown } from './desc.mjs';
 import { pickAppName } from './appname.mjs';
@@ -157,6 +157,7 @@ export async function buildApp(repo, opts = {}) {
   const list = releases.filter((r) => prerelease || !r.prerelease);
 
   const versions = [];
+  let firstIpa = null; // 最新 IPA 的中央目录，图标兜底提取用
   let hasIpaAsset = false;   // 有 .ipa 资产
   let readFailed = 0;        // 有 ipa 但读 Info.plist 失败（瞬时原因）
   let lastReadError = '';     // 最近一次失败原因（给用户看）
@@ -172,6 +173,7 @@ export async function buildApp(repo, opts = {}) {
     try {
       // 中央目录只读一次：Info.plist 和图标共用
       const entries = await readCentralDirectory(ipa.browser_download_url, ghHeaders(token), ipa.size, proxy);
+      if (!firstIpa) firstIpa = { url: ipa.browser_download_url, entries };
       const got = await readInfoPlist(ipa.browser_download_url, ghHeaders(token), ipa.size, entries, proxy);
       const parsed = await parsePlist(got.data);
       const dict = Array.isArray(parsed) ? parsed[0] : parsed;
@@ -255,6 +257,24 @@ export async function buildApp(repo, opts = {}) {
       cachedComposedUrl: cachedComposedIcon,
     });
     iconURL = resolved.url;
+    // 仓库里找不到图标时，最后从 IPA 本体提取散装 AppIcon（标准 PNG 才用，
+    // CgBI 私有格式客户端解不了就放弃），存到服务端 /icon/<repo>.png
+    if (resolved.source === 'avatar' && saveComposedIcon && firstIpa) {
+      try {
+        const entry = pickBundleIconEntry(firstIpa.entries);
+        if (entry && entry.csize > 0 && entry.csize < 2 * 1024 * 1024) {
+          const data = await readEntryData(firstIpa.url, ghHeaders(token), entry, proxy);
+          const isPng = data.length > 16 && data[0] === 0x89 && data[1] === 0x50;
+          const isCgBI = isPng && String.fromCharCode(data[12], data[13], data[14], data[15]) === 'CgBI';
+          if (isPng && !isCgBI) {
+            const saved = await saveComposedIcon(repo, data);
+            if (saved) iconURL = saved;
+          }
+        }
+      } catch (e) {
+        console.warn(`[buildApp] ${repo} IPA 图标提取失败:`, String((e && e.message) || e));
+      }
+    }
   }
   if (!iconURL) iconURL = avatarFallback(repo) || '';
 

@@ -12,7 +12,7 @@ import { composeIconPng, renderSvg } from './iconcomposer.mjs';
 const UA = { 'user-agent': 'gh-source/1.0' };
 
 // mac 端 / 扩展 / 依赖目录里的 AppIcon 不是这个 App 的图标
-const BAD_DIR = /(^|\/)(AltServer|AltBackup|AltDaemon|AltJIT|AltWidget|AltTests|Pods|Dependencies)(\/|$)|\.(appex|app|framework|bundle)\//i;
+const BAD_DIR = /(^|\/)(AltServer|AltBackup|AltDaemon|AltJIT|AltWidget|AltTests|Pods|Dependencies|base64)(\/|$)|\.(appex|app|framework|bundle)\//i;
 
 function escapeRe(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -51,7 +51,17 @@ export function pickTreeIcon(tree, appName) {
     cands = tree.filter((t) => isImg(t) && /appiconset\/[^/]+\.(png|jpe?g)$/i.test(t.path));
   }
 
-  // ③ 再退一步：预览图标 PNG
+  // ③ 散装图标文件（没有 appiconset 的项目：Icon-1024.png / AppIcon*.png，任意深度）
+  if (!cands.length) {
+    cands = tree.filter((t) => {
+      if (!isImg(t)) return false;
+      const base = t.path.split('/').pop().toLowerCase();
+      return /^(app)?icon[-_@]?(1024|512|180|167|152|120)?(@[23]x)?\.(png|jpe?g)$/.test(base)
+        || /^icon[-_]?(light|primary|main)\.(png|jpe?g)$/.test(base);
+    });
+  }
+
+  // ④ 再退一步：预览图标 PNG
   if (!cands.length) {
     cands = tree.filter((t) => isImg(t) && isPreviewPng(t));
   }
@@ -65,6 +75,8 @@ export function pickTreeIcon(tree, appName) {
     const base = t.path.split('/').pop().toLowerCase();
     // 深色/tinted 变体：优先用主图标（不带这些后缀的）
     if (/dark|night|tinted/.test(base)) score -= 200;
+    if (/light|primary/.test(base)) score += 100;
+    if (/1024/.test(base)) score += 80;
     // 灰色版（AppIconGrey）多半是备选/占位，彩色版才是正式图标
     if (/grey|gray/.test(base) || /grey|gray/i.test(t.path)) score -= 400;
     // 「xxx 1.png」这种复制文件（macOS 自动加的空格数字）多半是备份
