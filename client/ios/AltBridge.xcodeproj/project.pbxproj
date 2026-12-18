@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		AA10000000000000000000B1 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AA10000000000000000000F1 /* Assets.xcassets */; };
 		F6841D1A1D45E4A94E69EFB1 /* ABAPIClient.m in Sources */ = {isa = PBXBuildFile; fileRef = ED46F7F8A83EFFD2BB9F6BD9 /* ABAPIClient.m */; };
 		B5250C1755379285353AB72E /* ABAppDelegate.m in Sources */ = {isa = PBXBuildFile; fileRef = 822B387DEE6B4FED60679D23 /* ABAppDelegate.m */; };
 		02A44C1186C2E8ED547A2CFE /* ABAppDetailViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 07DA0FEFD6C3D291E084D131 /* ABAppDetailViewController.m */; };
@@ -44,6 +45,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		AA10000000000000000000F1 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		D2A57DC1D883FD21FB995169 /* AltBridge.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AltBridge.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		ED46F7F8A83EFFD2BB9F6BD9 /* ABAPIClient.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ABAPIClient.m; sourceTree = "<group>"; };
 		822B387DEE6B4FED60679D23 /* ABAppDelegate.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ABAppDelegate.m; sourceTree = "<group>"; };
@@ -161,6 +163,7 @@
 				45DBCCC123FFA6091A0D79F8 /* ABTheme.h */,
 				707A1B8AA6F495C9BF6658C2 /* Info.plist */,
 				1C9C704091C8777979FF2771 /* Icons */,
+				AA10000000000000000000F1 /* Assets.xcassets */,
 			);
 			path = AltBridge;
 			sourceTree = "<group>";
@@ -272,9 +275,7 @@
 				633666DF0A25B344FE0A93AC /* Icon-60@3x.png in Resources */,
 				77697FC874D651119715FA18 /* Icon-76@2x.png in Resources */,
 				78DB8D69B23A288D6DA358B9 /* Icon-83.5@2x.png in Resources */,
-				E36E778CC0D8FCDD2A3D9E58 /* LaunchLogo.png in Resources */,
-				3033A1F4FE60C7DD02E0231C /* LaunchLogo@2x.png in Resources */,
-				1E8AD28517A3B229672F7E97 /* LaunchLogo@3x.png in Resources */,
+				AA10000000000000000000B1 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

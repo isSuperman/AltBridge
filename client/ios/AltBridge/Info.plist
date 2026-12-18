@@ -17,7 +17,7 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0.5</string>
+	<string>1.0.6</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
 	<key>CFBundleSupportedPlatforms</key>
@@ -50,6 +50,8 @@
 	</array>
 	<key>UILaunchScreen</key>
 	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
 		<key>UIImageName</key>
 		<string>LaunchLogo</string>
 		<key>UIImageRespectsSafeAreaInsets</key>

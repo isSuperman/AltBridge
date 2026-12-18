@@ -50,7 +50,17 @@ chmod +x "$APP_DIR/$APP_NAME"
 
 echo "==> 组装 .app"
 cp AltBridge/Info.plist "$APP_DIR/Info.plist"
-cp AltBridge/Icons/Icon-*.png AltBridge/Icons/LaunchLogo*.png "$APP_DIR/"
+cp AltBridge/Icons/Icon-*.png "$APP_DIR/"
+# 启动图资源目录（浅/深变体）：有 actool 就现编译，否则用预编译的 Assets.car
+if [ -n "${ACTOOL:-}" ]; then
+  mkdir -p "$OUT_DIR/assets"
+  "$ACTOOL" AltBridge/Assets.xcassets --compile "$OUT_DIR/assets" \
+    --platform iphoneos --minimum-deployment-target "$MIN_IOS" \
+    --target-device iphone --target-device ipad >/dev/null
+  cp "$OUT_DIR/assets/Assets.car" "$APP_DIR/"
+elif [ -f AltBridge/Assets.car ]; then
+  cp AltBridge/Assets.car "$APP_DIR/"
+fi
 # PkgInfo 让部分工具识别这是应用包
 printf 'APPL????' > "$APP_DIR/PkgInfo"
 
