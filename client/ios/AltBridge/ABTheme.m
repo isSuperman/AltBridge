@@ -414,8 +414,10 @@
     if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion < 17) return;
     Class effectClass = NSClassFromString(className);
     if (!effectClass || ![imageView respondsToSelector:@selector(addSymbolEffect:)]) return;
-    id effect = [[effectClass alloc] init];
-    [imageView performSelector:@selector(addSymbolEffect:) withObject:effect];
+    // NSSymbolEffect 禁止 new/init，必须用 +effect 工厂方法
+    if (![effectClass respondsToSelector:@selector(effect)]) return;
+    id effect = [effectClass performSelector:@selector(effect)];
+    if (effect) [imageView performSelector:@selector(addSymbolEffect:) withObject:effect];
 }
 
 + (void)bounceSymbolInImageView:(UIImageView *)imageView {
