@@ -28,7 +28,7 @@
     _subtitleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
     _subtitleLabel.textColor = UIColor.secondaryLabelColor;
     _subtitleLabel.adjustsFontForContentSizeCategory = YES;
-    _subtitleLabel.numberOfLines = 1;
+    _subtitleLabel.numberOfLines = 2;
 
     _metaLabel = [UILabel new];
     _metaLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
@@ -78,10 +78,6 @@
         NSMutableArray *rest = [NSMutableArray array];
         if (version.date) [rest addObject:[ABTheme formatRelativeDate:version.date]];
         if (version.size > 0) [rest addObject:[ABTheme formatBytes:version.size]];
-        if (version.minOSVersion.length > 0)
-            [rest addObject:[NSString stringWithFormat:@"iOS %@+", version.minOSVersion]];
-        if (app.versions.count > 1)
-            [rest addObject:[NSString stringWithFormat:@"%lu 个版本", (unsigned long)app.versions.count]];
         if (rest.count > 0) {
             [meta appendAttributedString:[[NSAttributedString alloc]
                 initWithString:[@"  ·  " stringByAppendingString:
@@ -127,7 +123,7 @@
     _ownerLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
     _ownerLabel.textColor = UIColor.secondaryLabelColor;
     _ownerLabel.adjustsFontForContentSizeCategory = YES;
-    _ownerLabel.numberOfLines = 1;
+    _ownerLabel.numberOfLines = 2;
 
     _metaLabel = [UILabel new];
     _metaLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
@@ -188,7 +184,7 @@
     NSString *name = parts.count > 1 ? parts[1] : repo;
     self.hiddenBadge.hidden = !hidden;
     if (app) {
-        // 主：应用名；次：副标题/开发者；弱：仓库 · 版本 · 大小
+        // 主：应用名；次：副标题/开发者（最多两行）；弱：仓库 · 版本
         self.repoLabel.text = app.name;
         NSString *sub = app.subtitle.length > 0 ? app.subtitle : app.developerName;
         self.ownerLabel.text = sub;
@@ -196,8 +192,6 @@
         NSMutableArray *meta = [NSMutableArray arrayWithObject:repo];
         if (app.latestVersion) {
             [meta addObject:[NSString stringWithFormat:@"v%@", app.latestVersion.displayVersion]];
-            if (app.latestVersion.size > 0)
-                [meta addObject:[ABTheme formatBytes:app.latestVersion.size]];
         }
         self.metaLabel.text = [meta componentsJoinedByString:@"  ·  "];
         self.metaLabel.hidden = NO;
