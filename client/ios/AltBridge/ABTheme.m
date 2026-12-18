@@ -139,6 +139,22 @@
     }
     return self;
 }
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    CAGradientLayer *layer = (CAGradientLayer *)self.layer;
+    [layer removeAnimationForKey:@"abGradientDrift"];
+    if (!self.window || UIAccessibilityIsReduceMotionEnabled()) return;
+    // 品牌渐变缓慢流动，很克制
+    CABasicAnimation *drift = [CABasicAnimation animationWithKeyPath:@"locations"];
+    drift.fromValue = @[@0.0, @0.45, @1.0];
+    drift.toValue = @[@0.0, @0.65, @1.0];
+    drift.duration = 6;
+    drift.autoreverses = YES;
+    drift.repeatCount = HUGE_VALF;
+    drift.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+    layer.locations = @[@0.0, @0.45, @1.0];
+    [layer addAnimation:drift forKey:@"abGradientDrift"];
+}
 @end
 
 #pragma mark - Toast
@@ -201,6 +217,7 @@
             [pill.widthAnchor constraintLessThanOrEqualToAnchor:host.widthAnchor multiplier:0.9],
         ]];
         pill.transform = CGAffineTransformMakeTranslation(0, -16);
+        [ABMotion bounceSymbolInImageView:icon];
         [UIView animateWithDuration:0.38 delay:0 usingSpringWithDamping:0.82
               initialSpringVelocity:0.5 options:UIViewAnimationOptionCurveEaseOut
                          animations:^{
@@ -228,6 +245,8 @@
 
 @interface ABEmptyView ()
 @property (nonatomic, strong) UIButton *actionButton;
+@property (nonatomic, strong) UIImageView *symbolView;
+@property (nonatomic, strong) UIStackView *stackView;
 @end
 
 @implementation ABEmptyView
@@ -263,7 +282,9 @@
     messageLabel.adjustsFontForContentSizeCategory = YES;
     messageLabel.translatesAutoresizingMaskIntoConstraints = NO;
 
+    self.symbolView = icon;
     UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[icon, titleLabel, messageLabel]];
+    self.stackView = stack;
     stack.axis = UILayoutConstraintAxisVertical;
     stack.alignment = UIStackViewAlignmentCenter;
     stack.spacing = 10;
@@ -303,6 +324,20 @@
     if (self.actionHandler) self.actionHandler();
 }
 
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    if (!self.window || ![ABMotion enabled]) return;
+    [ABMotion pulseSymbolInImageView:self.symbolView];
+    self.stackView.alpha = 0;
+    self.stackView.transform = CGAffineTransformMakeTranslation(0, 12);
+    [UIView animateWithDuration:0.5 delay:0.05 usingSpringWithDamping:0.85
+          initialSpringVelocity:0.4 options:UIViewAnimationOptionCurveEaseOut
+                     animations:^{
+        self.stackView.alpha = 1;
+        self.stackView.transform = CGAffineTransformIdentity;
+    } completion:nil];
+}
+
 @end
 
 #pragma mark - Icon view
@@ -338,8 +373,57 @@
     __weak typeof(self) weakSelf = self;
     [ABImageLoader loadImageAtURL:url completion:^(UIImage *image) {
         // 单元格复用后旧请求回来不能盖掉新图标
-        if (image && [weakSelf.requestedURL isEqual:url]) weakSelf.image = image;
+        if (image && [weakSelf.requestedURL isEqual:url]) {
+            if ([ABMotion enabled] && weakSelf.window) {
+                [UIView transitionWithView:weakSelf duration:0.32
+                                   options:UIViewAnimationOptionTransitionCrossDissolve
+                                animations:^{ weakSelf.image = image; } completion:nil];
+            } else {
+                weakSelf.image = image;
+            }
+        }
     }];
+}
+
+@end
+
+#pragma mark - Motion
+
+@implementation ABMotion
+
++ (BOOL)enabled {
+    return !UIAccessibilityIsReduceMotionEnabled();
+}
+
++ (void)animateCell:(UITableViewCell *)cell atIndexPath:(NSIndexPath *)indexPath {
+    if (![self enabled]) return;
+    cell.contentView.alpha = 0;
+    cell.contentView.transform = CGAffineTransformMakeTranslation(0, 10);
+    NSTimeInterval delay = MIN(indexPath.row * 0.035, 0.28);
+    [UIView animateWithDuration:0.42 delay:delay
+         usingSpringWithDamping:0.86 initialSpringVelocity:0.4
+                        options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionAllowUserInteraction
+                     animations:^{
+        cell.contentView.alpha = 1;
+        cell.contentView.transform = CGAffineTransformIdentity;
+    } completion:nil];
+}
+
++ (void)addEffectNamed:(NSString *)className toImageView:(UIImageView *)imageView {
+    if (![self enabled]) return;
+    if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion < 17) return;
+    Class effectClass = NSClassFromString(className);
+    if (!effectClass || ![imageView respondsToSelector:@selector(addSymbolEffect:)]) return;
+    id effect = [[effectClass alloc] init];
+    [imageView performSelector:@selector(addSymbolEffect:) withObject:effect];
+}
+
++ (void)bounceSymbolInImageView:(UIImageView *)imageView {
+    [self addEffectNamed:@"NSSymbolBounceEffect" toImageView:imageView];
+}
+
++ (void)pulseSymbolInImageView:(UIImageView *)imageView {
+    [self addEffectNamed:@"NSSymbolPulseEffect" toImageView:imageView];
 }
 
 @end

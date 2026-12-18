@@ -153,6 +153,14 @@ typedef NS_ENUM(NSInteger, ABDetailSection) {
 
 #pragma mark - Cells
 
+- (void)tableView:(UITableView *)tableView
+  willDisplayCell:(UITableViewCell *)cell
+forRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (!tableView.isDragging && !tableView.isDecelerating) {
+        [ABMotion animateCell:cell atIndexPath:indexPath];
+    }
+}
+
 - (UITableViewCell *)tableView:(UITableView *)tableView
          cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     switch ([self sectionAtIndex:indexPath.section]) {

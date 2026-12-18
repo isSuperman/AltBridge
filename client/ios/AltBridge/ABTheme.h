@@ -46,6 +46,17 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)setIconURL:(nullable NSURL *)url name:(NSString *)name tintHex:(nullable NSString *)tintHex;
 @end
 
+/// 原生微动画（尊重「减弱动态效果」）
+@interface ABMotion : NSObject
++ (BOOL)enabled;
+/// 列表行入场：轻微上浮+淡入，按行号错开
++ (void)animateCell:(UITableViewCell *)cell atIndexPath:(NSIndexPath *)indexPath;
+/// SF Symbol 原生弹跳动效（iOS 17+）
++ (void)bounceSymbolInImageView:(UIImageView *)imageView;
+/// SF Symbol 原生呼吸动效（iOS 17+，空状态用）
++ (void)pulseSymbolInImageView:(UIImageView *)imageView;
+@end
+
 @interface UIViewController (ABHelpers)
 - (void)ab_showError:(NSError *)error title:(NSString *)title;
 - (void)ab_confirmTitle:(NSString *)title
