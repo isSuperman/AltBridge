@@ -54,7 +54,7 @@ jobs:
 
       - run:
           name: 构建镜像（linux/amd64）
-          command: docker build --platform linux/amd64 -t altbridge:amd64 .
+          command: docker build --platform linux/amd64 -f docker/Dockerfile -t altbridge:amd64 .
 
       - run:
           name: 冒烟测试

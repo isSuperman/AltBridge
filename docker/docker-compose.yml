@@ -1,7 +1,9 @@
 services:
   altbridge:
     image: altbridge:latest
-    build: .
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
     container_name: altbridge
     restart: unless-stopped
     ports:

@@ -1,7 +1,7 @@
 # Dockerfile — AltBridge 自托管版
 #
 # 单容器、纯 Node，无需数据库和外部缓存。
-# 构建：docker build -t altbridge .
+# 构建（在仓库根目录）：docker build -f docker/Dockerfile -t altbridge .
 # 运行：docker run -d -p 8080:8080 -v altbridge-data:/data altbridge
 #
 # 采用多阶段构建：先装依赖并打包，最终镜像只留运行时文件。
@@ -12,19 +12,20 @@ WORKDIR /app
 
 # bplist-parser（纯 JS）会被 esbuild 整个内联，最终镜像不需要 node_modules；
 # 但 esbuild 自己要装到构建阶段（它不进最终镜像）
-COPY package.json ./
+COPY server/package.json ./
 RUN npm install --no-audit --no-fund \
  && npm install --no-save --no-audit --no-fund esbuild
 
-COPY worker.js admin.html bundle.sh build-node.sh gen-admin.mjs ./
-COPY src ./src
-COPY stubs ./stubs
-COPY server ./server
+COPY server/worker.js server/admin.html server/gen-admin.mjs ./
+COPY server/src ./src
+COPY server/stubs ./stubs
+COPY server/node ./node
+COPY server/scripts ./scripts
 
 # 用 build-node.sh 打单文件，构建参数只在一处定义。
 # 注意 Node 构建不能用 --alias:node:fs=./stubs/empty-fs.mjs，
 # 那个是给 Cloudflare Worker 用的（Worker 没有 fs），Node 侧需要真实 fs。
-RUN node gen-admin.mjs && ESBUILD=./node_modules/.bin/esbuild ./build-node.sh
+RUN ESBUILD=$PWD/node_modules/.bin/esbuild ./scripts/build-node.sh
 
 # ---------- 运行阶段 ----------
 FROM node:22-alpine
@@ -44,7 +45,7 @@ RUN mkdir -p /data && chown -R node:node /data \
 
 COPY --from=build --chown=node:node /app/altbridge.mjs /app/altbridge.mjs
 # 入口脚本：不依赖 PATH（群晖 GUI 创建容器时可能把 PATH 覆盖掉）
-COPY --chown=node:node server/start.sh /app/start.sh
+COPY --chown=node:node docker/start.sh /app/start.sh
 RUN chmod +x /app/start.sh
 
 # 注意：这里**不写 USER node**，容器以 root 启动。

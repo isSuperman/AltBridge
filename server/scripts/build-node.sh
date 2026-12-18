@@ -1,14 +1,14 @@
 #!/bin/sh
 # 构建 Node / Docker 用的单文件产物
 #
-# 用法：cd appsource && ./build-node.sh
+# 用法：server/scripts/build-node.sh（任意目录可跑）
 # 产物：altbridge.mjs（约 90KB，依赖已全部内联，只有这一个文件）
 #
 # 与 bundle.sh 的区别：
 #   bundle.sh    → Cloudflare Worker，platform=neutral，fs 打桩
 #   build-node.sh → Node/Docker，platform=node，使用真实 fs
 set -e
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 
 # 先重新生成 src/admin.mjs（含内容哈希版本号）
 node gen-admin.mjs
@@ -18,7 +18,7 @@ if ! command -v "$ESBUILD" >/dev/null 2>&1; then
   ESBUILD="./node_modules/.bin/esbuild"
 fi
 
-"$ESBUILD" server/node-server.mjs \
+"$ESBUILD" node/node-server.mjs \
   --bundle \
   --format=esm \
   --platform=node \

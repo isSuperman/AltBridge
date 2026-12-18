@@ -6,12 +6,12 @@
 
 | 方式 | 状态 | 入口 |
 |---|---|---|
-| **Docker** | ✅ 主线，持续维护 | `server/node-server.mjs` |
-| Cloudflare Worker | ⏸️ 已搁置（过渡期用过） | `worker.js` |
+| **Docker** | ✅ 主线，持续维护 | `server/node/node-server.mjs` |
+| Cloudflare Worker | ⏸️ 已搁置（过渡期用过） | `server/worker.js` |
 
-业务代码只有一份（`worker.js` + `src/`），外层是适配层：
+业务代码只有一份（`server/worker.js` + `server/src/`），外层是适配层：
 Docker 版用 Node 内置 `http` 把请求转成 `fetch(request, env, ctx)` 调同一套逻辑，
-缓存层 `env.CACHE` 用本地文件实现（`server/kv.mjs`）。
+缓存层 `env.CACHE` 用本地文件实现（`server/node/kv.mjs`）。
 Cloudflare 版（KV + Worker）的代码都还在，只是暂时不再部署。
 
 ---
@@ -21,8 +21,7 @@ Cloudflare 版（KV + Worker）的代码都还在，只是暂时不再部署。
 ### 1. 直接构建运行
 
 ```bash
-cd appsource
-docker compose up -d --build
+docker compose -f docker/docker-compose.yml up -d --build
 ```
 
 访问 `http://<你的IP>:8080/admin`，用日志里打印的密钥登录。
@@ -47,8 +46,8 @@ docker compose up -d --build
 ### 3. 离线导出（群晖 / NAS）
 
 ```bash
-./export-image.sh          # 构建 linux/amd64 并导出 altbridge-amd64.tar
-./export-image.sh both     # amd64 + arm64 都导出
+docker/export-image.sh          # 构建 linux/amd64 并导出 altbridge-amd64.tar
+docker/export-image.sh both     # amd64 + arm64 都导出
 ```
 
 群晖导入：**Docker 套件 → 映像 → 新增 → 从文件添加** → 选 tar。
@@ -96,7 +95,7 @@ Token 优先级：管理页设置 > 环境变量 `GH_TOKEN` > 匿名（每小时
 
 每一项都有「恢复默认」按钮，页面上会标明当前是默认值还是自定义的。
 
-默认值集中定义在 `src/watch.mjs` 顶部的 `DEFAULTS` 对象里，改一处即可。
+默认值集中定义在 `server/src/watch.mjs` 顶部的 `DEFAULTS` 对象里，改一处即可。
 
 数据都在 `/data`：`admin.key` 是密钥，`cache/` 是缓存，删了只会重新拉一次。
 
@@ -108,7 +107,7 @@ Token 优先级：管理页设置 > 环境变量 `GH_TOKEN` > 匿名（每小时
 > 所以主线换成 Docker 自托管（不再有这些限制）。
 
 ```bash
-cd appsource && ./bundle.sh     # → worker.bundle.js
+server/scripts/bundle.sh     # → server/worker.bundle.js
 ```
 
 绑定：KV 变量名 `CACHE`；环境变量 `ADMIN_KEY`、`GH_TOKEN`、`SOURCE_NAME`、`WATCH`。
@@ -119,41 +118,31 @@ cd appsource && ./bundle.sh     # → worker.bundle.js
 ## 目录
 
 ```
-appsource/
-  worker.js            业务主体（路由 / 缓存 / config 接口）—— 两种部署共用
-  server/
-    node-server.mjs    Node HTTP 服务器（Docker 入口）+ 后台定时预热
-    kv.mjs             用本地文件实现的 KV 兼容层
-    start.sh           容器入口脚本（修 /data 权限 + 降权运行）
-    worker-entry.mjs   统一入口
-  src/source.mjs       buildApp / buildSource
-  src/icon.mjs         图标：仓库源码 AppIcon → owner 头像
-  src/ipa.mjs          远程 IPA 精准读取（ZIP 中央目录 + Range）
-  src/bplist.mjs       plist 解析封装
-  src/buffer.mjs       Workers 用的精简 Buffer（见「坑 3」）
-  src/desc.mjs         Markdown / 纯文本描述处理
-  src/feeds.mjs        外部源（apps.json）合并
-  src/parse.mjs        批量导入识别
-  src/proxy.mjs        GitHub 镜像加速
-  src/watch.mjs        WATCH / EXCLUDE / feeds / proxy 读写
-  stubs/empty-fs.mjs   bplist-parser 的 node:fs 打桩（仅 Worker 构建用）
-  bundle.sh            打 Worker 单文件 worker.bundle.js
-  build-node.sh        打 Node 单文件 altbridge.mjs
-  gen-admin.mjs        把 admin.html 包成 src/admin.mjs（含版本哈希）
-  Dockerfile           多阶段构建
-  docker-compose.yml   一键起服务
-  export-image.sh      构建并导出镜像 tar
+AltBridge/
+  server/              服务端（业务代码一份，两种部署共用）
+    worker.js          业务主体（路由 / 缓存 / config 接口）
+    admin.html         管理页（gen-admin.mjs 打包进 src/admin.mjs）
+    src/               source / ipa / mirrors / proxy / watch 等业务模块
+    node/              Node 适配层：node-server.mjs（Docker 入口）、kv.mjs、worker-entry.mjs
+    stubs/             Worker 构建用的 node:fs / child_process 打桩
+    scripts/           bundle.sh（Worker 单文件）、build-node.sh（Node 单文件）
+    package.json / wrangler.toml / gen-admin.mjs
+  client/
+    ios/               iOS 客户端（原生 UIKit，见 client/ios/README.md）
+  docker/              Dockerfile、docker-compose.yml、export-image.sh、start.sh
+  .circleci/           CircleCI：构建 Docker 镜像并上传 Release
+  .github/workflows/   GitHub Actions：构建 iOS IPA
 ```
 
 ## 构建
 
 ```bash
-./bundle.sh        # Cloudflare Worker → worker.bundle.js
-./build-node.sh    # Node / Docker      → altbridge.mjs
+server/scripts/bundle.sh        # Cloudflare Worker → server/worker.bundle.js
+server/scripts/build-node.sh    # Node / Docker      → server/altbridge.mjs
 ```
 
 **注意两者不能混用构建参数**：Worker 没有 `fs`，需要
-`--alias:node:fs=./stubs/empty-fs.mjs`；Docker 版必须用**真实 fs**
+`--alias:node:fs=./server/stubs/empty-fs.mjs`；Docker 版必须用**真实 fs**
 （缓存要落盘），加了这个 alias 会报 `mkdirSync is not a function`。
 
 ## 图标策略（2026-12-14）
@@ -281,7 +270,7 @@ GET  /backups                                  已备份的 IPA 列表（需 X-A
 
 Release 正文是作者随手写的 Markdown，AltStore / SideStore 里经常显示成
 `### 标题`、`> [!IMPORTANT]`、`---`、```` ```js ````、`<img>`、`![](...)` 这类原始符号。
-`src/desc.mjs` 的 `cleanMarkdown()` 统一整理成好读的纯文本：
+`server/src/desc.mjs` 的 `cleanMarkdown()` 统一整理成好读的纯文本：
 
 | 原始 | 处理后 |
 |---|---|
@@ -323,7 +312,7 @@ Release 正文是作者随手写的 Markdown，AltStore / SideStore 里经常显
 - 翻译失败不抛错：原文照常输出
 - 单段超过 4000 字符会截断（截断后加 `…`）
 
-模块：`src/localize.mjs`；`build()` 在合并外部源后调用 `localizeApps(apps, …)`。
+模块：`server/src/localize.mjs`；`build()` 在合并外部源后调用 `localizeApps(apps, …)`。
 开关是 `config:localize`（默认关），开关变化会触发一次源重建。
 
 ## 镜像列表 + 自动选择最快的镜像（Docker 版）
@@ -342,7 +331,7 @@ Release 正文是作者随手写的 Markdown，AltStore / SideStore 里经常显
 - **管理页**：「从列表选择」→ 底部弹层列出 66 个镜像（域名 · 网络 · 我们的测速 · 上游延迟），按我们的
   ms 排序，点「使用」即可切换；勾选自动选择后由系统按测速结果自动切。
 - 接口：`GET /mirrors`（需 `X-Admin-Key`，`?refresh=1` 强制重新抓列表）。
-- 模块：`src/mirrors.mjs`；定时任务在 `server/node-server.mjs` 的 `startMirrors()`。
+- 模块：`src/mirrors.mjs`；定时任务在 `server/node/node-server.mjs` 的 `startMirrors()`。
 
 ## 缓存策略
 
@@ -413,7 +402,7 @@ https://raw.githubusercontent.com/xxx/main/source.json  → 外部源
 https://someone.workers.dev/   → 外部源（非 GitHub 的 http 地址）
 ```
 
-**识别规则**（`src/parse.mjs`）：
+**识别规则**（`server/src/parse.mjs`）：
 1. 空行 / `#` / `//` 开头 → 跳过
 2. `github.com/...` → 仓库（支持 releases/tree 等尾巴）
 3. `owner/repo` 形式 → 仓库
@@ -455,9 +444,9 @@ POST /config  body={"text": "混合文本", "replace": false}
 
 ### 坑 3：bplist-parser 依赖 Node Buffer
 Workers 没有 `Buffer`。库内部直接用 `toString('latin1')`、`readUInt8`、`readDoubleBE`、
-`readFloatBE`、`readUInt64BE`，所以 `src/buffer.mjs` 提供精简 `Buf extends Uint8Array`，
+`readFloatBE`、`readUInt64BE`，所以 `server/src/buffer.mjs` 提供精简 `Buf extends Uint8Array`，
 解析前挂到 `globalThis.Buffer`。**报错特征：`xxx is not a function`** 就是少方法了。
-另外它 `import fs from "node:fs"`，用 `--alias:node:fs=./stubs/empty-fs.mjs` 打桩。
+另外它 `import fs from "node:fs"`，用 `--alias:node:fs=./server/stubs/empty-fs.mjs` 打桩。
 
 ### 坑 4：本地调试要看到真实异常
 `buildApp` 里读 Info.plist 的 `catch` 会吞错，只表现为「没有 .ipa」，
