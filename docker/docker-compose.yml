@@ -1,6 +1,6 @@
 services:
   altbridge:
-    image: altbridge:latest
+    image: altbridge-server:latest
     build:
       context: ..
       dockerfile: docker/Dockerfile

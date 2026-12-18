@@ -35,12 +35,12 @@ docker compose -f docker/docker-compose.yml up -d --build
 ### 离线导出（群晖 / NAS）
 
 ```bash
-docker/export-image.sh          # 构建 linux/amd64 并导出 altbridge-amd64.tar
+docker/export-image.sh          # 构建 linux/amd64 并导出 altbridge-server-<版本>-linux-amd64.tar
 docker/export-image.sh both     # amd64 + arm64 都导出
 ```
 
 群晖导入：**Docker 套件 → 映像 → 新增 → 从文件添加** → 选 tar。
-或命令行 `docker load -i altbridge-amd64.tar` 后 `docker run`（参数见下）。
+或命令行 `docker load -i altbridge-server-<版本>-linux-amd64.tar` 后 `docker run`（参数见下）。
 
 ```bash
 docker run -d --name altbridge \
@@ -48,7 +48,7 @@ docker run -d --name altbridge \
   -v altbridge-data:/data \
   -e TZ=Asia/Shanghai \
   --restart unless-stopped \
-  altbridge:amd64
+  altbridge-server:latest
 ```
 
 ### 环境变量
@@ -89,7 +89,7 @@ docker run -d --name altbridge \
 设置里可以改源名称、源图标等全部服务端配置。管理密钥只存在设备钥匙串里。
 
 - 源码：`client/ios/`（含 Xcode 工程，见 [client/ios/README.md](client/ios/README.md)）
-- 安装包：[Releases](https://github.com/isSuperman/AltBridge/releases) 里的 `AltBridge.ipa`
+- 安装包：[Releases](https://github.com/isSuperman/AltBridge/releases) 里的 `AltBridge-iOS-<版本>.ipa`
   （未签名，用 SideStore / AltStore / Gnoix 等自签工具重签安装）
 - 也可以在客户端里一键把源添加到 SideStore / AltStore
 
@@ -116,8 +116,8 @@ AltBridge/
 
 | 产物 | 方式 | 触发 |
 |---|---|---|
-| Docker 镜像 tar | CircleCI（`.circleci/config.yml`） | 打 `v*` tag，或手动 Run pipeline 时 `build=true`；产物 `altbridge-amd64.tar` 上传到同名 Release |
-| iOS IPA | GitHub Actions（`.github/workflows/build-ios-ipa.yml`） | `client/ios/**` 有改动自动构建；打 `ios-v*` tag 时把 `AltBridge.ipa` 挂到 Release |
+| Docker 镜像 tar | CircleCI（`.circleci/config.yml`） | 打 `server-v*` tag（正式版），或手动 Run pipeline 时 `build=true`（快照）；产物 `altbridge-server-<版本>-linux-amd64.tar` 上传到对应 Release |
+| iOS IPA | GitHub Actions（`.github/workflows/build-ios-ipa.yml`） | `client/ios/**` 有改动自动构建；打 `ios-v*` tag 时把 `AltBridge-iOS-<版本>.ipa` 挂到 Release |
 
 本地构建：
 

@@ -2,7 +2,7 @@
 """把构建产物上传到 GitHub Release 附件。
 
 用法：python3 upload_release.py <文件> [tag]
-不传 tag 时用 CIRCLE_TAG；都没有就用 build-<日期>。
+不传 tag 时用 CIRCLE_TAG；都没有就用 docker-<日期时间>（快照构建）。
 
 只依赖标准库，在 CircleCI 的 cimg/base 镜像里直接能跑。
 """
@@ -47,7 +47,7 @@ def main():
     path = sys.argv[1]
     tag = sys.argv[2] if len(sys.argv) > 2 else os.environ.get("CIRCLE_TAG", "")
     if not tag:
-        tag = "build-" + datetime.now().strftime("%Y%m%d-%H%M")
+        tag = "docker-" + datetime.now().strftime("%Y%m%d-%H%M")
     asset = os.path.basename(path)
 
     base = f"{API}/repos/{USER}/{REPO}"
@@ -65,10 +65,13 @@ def main():
             data=json.dumps(
                 {
                     "tag_name": tag,
-                    "name": f"AltBridge {tag}",
-                    "body": "Docker 镜像（linux/amd64）。\n\n"
-                    "群晖导入：Docker 套件 → 映像 → 新增 → 从文件添加 → 选 tar。\n"
-                    "命令行：`docker load -i altbridge-amd64.tar`",
+                    "name": (f"AltBridge Server v{tag[len('server-v'):]}（Docker）"
+                             if tag.startswith("server-v")
+                             else f"AltBridge Server Docker 快照 {tag[len('docker-'):]}"),
+                    "body": "AltBridge 服务端 Docker 镜像（linux/amd64）。\n\n"
+                    f"附件 `{asset}`。群晖导入：Docker 套件 → 映像 → 新增 → 从文件添加 → 选 tar。\n"
+                    f"命令行：`docker load -i {asset}`，然后 "
+                    "`docker run -d --name altbridge -p 8080:8080 -v altbridge-data:/data altbridge-server:latest`",
                 }
             ).encode(),
             headers={"Content-Type": "application/json"},

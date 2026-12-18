@@ -35,19 +35,21 @@ jobs:
       - name: Package IPA
         run: |
           APP=$(find build/DerivedData -name "AltBridge.app" -path "*Release-iphoneos*" | head -1)
+          VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" AltBridge/Info.plist)
           mkdir -p build/Payload
           cp -R "$APP" build/Payload/
-          (cd build && zip -qry AltBridge.ipa Payload)
+          (cd build && zip -qry "AltBridge-iOS-$VERSION.ipa" Payload)
+          echo "IPA=AltBridge-iOS-$VERSION.ipa" >> "$GITHUB_ENV"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AltBridge-ipa
-          path: client/ios/build/AltBridge.ipa
+          name: ${{ env.IPA }}
+          path: client/ios/build/${{ env.IPA }}
 
       - name: Release on tag
         if: startsWith(github.ref, 'refs/tags/ios-v')
         uses: softprops/action-gh-release@v2
         with:
-          files: client/ios/build/AltBridge.ipa
+          files: client/ios/build/${{ env.IPA }}
           generate_release_notes: true

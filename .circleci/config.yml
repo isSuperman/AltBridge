@@ -1,10 +1,13 @@
 # CircleCI 配置 — 构建 AltBridge 的 Docker 镜像并上传到 GitHub Release
 #
 # 触发方式（按需运行，普通 push 不构建、不消耗额度）：
-#   1. 打 tag：git tag v2.0.0 && git push origin v2.0.0
-#   2. 或网页点 "Run pipeline" → 把参数 build 选成 true
+#   1. 打 tag：git tag server-v2.1.0 && git push origin server-v2.1.0
+#   2. 或网页点 "Run pipeline" → 把参数 build 选成 true（快照构建）
 #
-# 产物：altbridge-amd64.tar → 上传到同名 GitHub Release 的附件
+# 命名规范（与 iOS 的 ios-v* / AltBridge-iOS-<版本>.ipa 对应）：
+#   正式版 tag：server-v<版本>，产物 altbridge-server-<版本>-linux-amd64.tar
+#   快照构建 tag：docker-<日期时间>，产物 altbridge-server-<日期时间>-linux-amd64.tar
+#   镜像名：altbridge-server:<版本>
 # 群晖导入：Docker 套件 → 映像 → 新增 → 从文件添加
 #
 # 需要在 CircleCI 项目设置里配环境变量：GITHUB_TOKEN（GitHub 个人访问令牌）
@@ -15,7 +18,7 @@ parameters:
   build:
     type: boolean
     default: false
-    description: "手动触发时设为 true 才会构建；打 v* tag 也自动构建"
+    description: "手动触发时设为 true 才会构建；打 server-v* tag 也自动构建"
 
 jobs:
   build-image:
@@ -38,7 +41,7 @@ jobs:
       - run:
           name: 判断是否需要构建
           command: |
-            if [ -n "$CIRCLE_TAG" ] && echo "$CIRCLE_TAG" | grep -qE '^v'; then
+            if [ -n "$CIRCLE_TAG" ] && echo "$CIRCLE_TAG" | grep -qE '^server-v'; then
               echo "tag 触发：$CIRCLE_TAG → 开始构建"
               exit 0
             fi
@@ -53,8 +56,22 @@ jobs:
           docker_layer_caching: false
 
       - run:
+          name: 确定版本与产物名
+          command: |
+            # server-v2.1.0 → 2.1.0；手动快照 → 日期时间
+            if [ -n "$CIRCLE_TAG" ]; then
+              VERSION="${CIRCLE_TAG#server-v}"
+            else
+              VERSION="$(date +%Y%m%d-%H%M)"
+            fi
+            echo "export VERSION=$VERSION" >> "$BASH_ENV"
+            echo "export IMAGE=altbridge-server:$VERSION" >> "$BASH_ENV"
+            echo "export TAR=altbridge-server-$VERSION-linux-amd64.tar" >> "$BASH_ENV"
+            echo "版本 $VERSION，产物 altbridge-server-$VERSION-linux-amd64.tar"
+
+      - run:
           name: 构建镜像（linux/amd64）
-          command: docker build --platform linux/amd64 -f docker/Dockerfile -t altbridge:amd64 .
+          command: docker build --platform linux/amd64 -f docker/Dockerfile -t "$IMAGE" -t altbridge-server:latest .
 
       - run:
           name: 冒烟测试
@@ -64,7 +81,7 @@ jobs:
             # 执行机本地的 127.0.0.1:8080 访问不到端口映射，
             # 所以从容器内部做健康检查（docker exec），不依赖网络端口。
             docker run -d --name smoke \
-              -e ADMIN_KEY=smoke -e DATA_DIR=/data altbridge:amd64
+              -e ADMIN_KEY=smoke -e DATA_DIR=/data "$IMAGE"
             ok=0
             for i in $(seq 1 30); do
               if docker exec smoke node -e "fetch('http://127.0.0.1:8080/admin').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; then
@@ -84,18 +101,17 @@ jobs:
       - run:
           name: 导出镜像 tar
           command: |
-            docker save altbridge:amd64 -o altbridge-amd64.tar
-            ls -lh altbridge-amd64.tar
+            docker save "$IMAGE" altbridge-server:latest -o "$TAR"
+            ls -lh "$TAR"
 
       - store_artifacts:
-          path: altbridge-amd64.tar
-          destination: altbridge-amd64.tar
+          path: altbridge-server-*.tar
 
       - run:
           name: 上传到 GitHub Release
           command: |
-            # 优先用 tag；手动触发（没有 tag）时用 build-<日期>
-            python3 .circleci/upload_release.py altbridge-amd64.tar
+            # 优先用 tag；手动触发（没有 tag）时脚本用 docker-<日期时间>
+            python3 .circleci/upload_release.py "$TAR"
 
 workflows:
   build:
