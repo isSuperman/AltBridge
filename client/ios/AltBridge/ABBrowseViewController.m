@@ -383,6 +383,50 @@ typedef NS_ENUM(NSInteger, ABSortMode) {
     statsLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [card addSubview:statsLabel];
 
+    // 源地址操作：复制 / 分享，放在卡片上不用进菜单找
+    __weak typeof(self) weakSelf = self;
+    UIButtonConfiguration *copyConfig = [ABTheme glassButtonConfiguration];
+    copyConfig.title = @"复制源地址";
+    copyConfig.image = [ABTheme symbol:@"doc.on.doc" pointSize:13 weight:UIImageSymbolWeightSemibold];
+    copyConfig.imagePadding = 6;
+    copyConfig.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    copyConfig.contentInsets = NSDirectionalEdgeInsetsMake(8, 14, 8, 14);
+    copyConfig.baseForegroundColor = UIColor.whiteColor;
+    UIButton *copyButton = [UIButton buttonWithConfiguration:copyConfig
+        primaryAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
+            NSString *url = ABStore.shared.serverURLString;
+            if (url.length > 0) {
+                [weakSelf ab_copyText:[url stringByAppendingString:@"/"]
+                                toast:@"源地址已复制，粘贴到 SideStore / AltStore 即可"];
+            } else {
+                [ABToast show:@"连接服务器后才能复制源地址" inView:weakSelf.view];
+            }
+        }]];
+    copyButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [card addSubview:copyButton];
+
+    UIButtonConfiguration *shareConfig = [ABTheme glassButtonConfiguration];
+    shareConfig.title = @"分享";
+    shareConfig.image = [ABTheme symbol:@"square.and.arrow.up" pointSize:13 weight:UIImageSymbolWeightSemibold];
+    shareConfig.imagePadding = 6;
+    shareConfig.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    shareConfig.contentInsets = NSDirectionalEdgeInsetsMake(8, 14, 8, 14);
+    shareConfig.baseForegroundColor = UIColor.whiteColor;
+    UIButton *shareButton = [UIButton buttonWithConfiguration:shareConfig
+        primaryAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
+            NSString *url = ABStore.shared.serverURLString;
+            if (url.length == 0) {
+                [ABToast show:@"连接服务器后才能分享源地址" inView:weakSelf.view];
+                return;
+            }
+            UIActivityViewController *share = [[UIActivityViewController alloc]
+                initWithActivityItems:@[[url stringByAppendingString:@"/"]] applicationActivities:nil];
+            share.popoverPresentationController.sourceView = action.sender;
+            [weakSelf presentViewController:share animated:YES completion:nil];
+        }]];
+    shareButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [card addSubview:shareButton];
+
     [NSLayoutConstraint activateConstraints:@[
         [card.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:4],
         [card.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-4],
@@ -401,7 +445,11 @@ typedef NS_ENUM(NSInteger, ABSortMode) {
         [statsLabel.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
         [statsLabel.trailingAnchor constraintLessThanOrEqualToAnchor:card.trailingAnchor constant:-16],
         [statsLabel.topAnchor constraintGreaterThanOrEqualToAnchor:icon.bottomAnchor constant:14],
-        [statsLabel.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-16],
+        [copyButton.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
+        [copyButton.topAnchor constraintEqualToAnchor:statsLabel.bottomAnchor constant:12],
+        [copyButton.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-16],
+        [shareButton.leadingAnchor constraintEqualToAnchor:copyButton.trailingAnchor constant:10],
+        [shareButton.centerYAnchor constraintEqualToAnchor:copyButton.centerYAnchor],
     ]];
     return cell;
 }
