@@ -112,39 +112,6 @@ AltBridge/
   docs/                开发笔记等文档
 ```
 
-## 构建与发布
-
-| 产物 | 方式 | 触发 |
-|---|---|---|
-| Docker 镜像 tar | Muse 本地构建上传，或手动 Run workflow（`.github/workflows/build-docker.yml`，仅手动触发） | 正式版打 `server-v*` tag 后本地构建（不自动触发 Actions，避免重复构建和额度消耗）；快照手动 Run workflow 不填 tag；产物 `altbridge-server-<版本>-linux-amd64.tar` 上传到对应 Release |
-| iOS IPA | GitHub Actions（`.github/workflows/build-ios-ipa.yml`） | `client/ios/**` 有改动自动构建；打 `ios-v*` tag 时把 `AltBridge-iOS-<版本>.ipa` 挂到 Release |
-
-本地构建：
-
-```bash
-server/scripts/build-node.sh    # Node / Docker 单文件 → server/altbridge.mjs
-server/scripts/bundle.sh        # Cloudflare Worker 单文件 → server/worker.bundle.js
-docker build -f docker/Dockerfile -t altbridge .   # 在仓库根目录构建镜像
-```
-
-**注意两个脚本不能混用构建参数**：Worker 没有 `fs`，需要
-`--alias:node:fs=./server/stubs/empty-fs.mjs`；Docker 版必须用**真实 fs**
-（缓存要落盘），加了这个 alias 会报 `mkdirSync is not a function`。
-
-## Cloudflare Worker（⏸️ 已搁置）
-
-> 保留作存档。Cloudflare 免费的 50 子请求上限 / 每日 KV 额度会限制功能，
-> 主线已换成 Docker 自托管。
-
-```bash
-server/scripts/bundle.sh     # → server/worker.bundle.js
-```
-
-绑定：KV 变量名 `CACHE`；环境变量 `ADMIN_KEY`、`GH_TOKEN`、`SOURCE_NAME`、`WATCH`。
-上传后访问 `/` 是源，`/admin` 是管理页。
-
----
-
 ## 开发笔记
 
 实现细节与踩坑记录见 [docs/development-notes.md](docs/development-notes.md)。

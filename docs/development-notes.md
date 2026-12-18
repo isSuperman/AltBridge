@@ -357,3 +357,14 @@ PUT /accounts/<account_id>/workers/scripts/gh-source
 
 > 上传时注意保留已有的 secret 绑定（用 `inherit`），否则会把 `ADMIN_KEY`/`GH_TOKEN` 冲掉。
 
+## Cloudflare Worker（⏸️ 已搁置）
+
+> 保留作存档。Cloudflare 免费的 50 子请求上限 / 每日 KV 额度会限制功能，
+> 主线已换成 Docker 自托管。
+
+```bash
+server/scripts/bundle.sh     # → server/worker.bundle.js
+```
+
+绑定：KV 变量名 `CACHE`；环境变量 `ADMIN_KEY`、`GH_TOKEN`、`SOURCE_NAME`、`WATCH`。
+上传后访问 `/` 是源，`/admin` 是管理页。
