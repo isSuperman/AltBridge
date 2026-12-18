@@ -31,7 +31,7 @@ typedef NS_ENUM(NSInteger, ABSortMode) {
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"源预览";
+    self.title = @"源应用";
     self.navigationController.navigationBar.prefersLargeTitles = YES;
     self.visibleApps = @[];
     [self.tableView registerClass:ABAppCell.class forCellReuseIdentifier:@"app"];

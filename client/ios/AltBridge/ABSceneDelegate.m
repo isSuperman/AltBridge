@@ -29,7 +29,7 @@
     UITabBarController *tabs = [UITabBarController new];
     tabs.viewControllers = @[
         [self navWithRoot:[ABBrowseViewController new]
-                    title:@"源预览" symbol:@"rectangle.stack" selectedSymbol:@"rectangle.stack.fill"],
+                    title:@"源应用" symbol:@"rectangle.stack" selectedSymbol:@"rectangle.stack.fill"],
         [self navWithRoot:[ABReposViewController new]
                     title:@"收录" symbol:@"chevron.left.forwardslash.chevron.right"
            selectedSymbol:@"chevron.left.forwardslash.chevron.right"],

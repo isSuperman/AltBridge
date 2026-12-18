@@ -257,3 +257,24 @@
 }
 
 @end
+
+@implementation ABLCSign
++ (NSString *)encode:(NSString *)s {
+    NSMutableCharacterSet *allowed = [NSMutableCharacterSet alphanumericCharacterSet];
+    [allowed addCharactersInString:@"-._~"];
+    return [s stringByAddingPercentEncodingWithAllowedCharacters:allowed] ?: @"";
+}
++ (BOOL)importURL:(NSString *)url name:(NSString *)name sha256:(NSString *)sha256 {
+    if (url.length == 0) return NO;
+    NSString *fileName = name.length > 0 ? name : url.lastPathComponent;
+    if (![fileName.lowercaseString hasSuffix:@".ipa"]) fileName = [fileName stringByAppendingString:@".ipa"];
+    NSMutableString *link = [NSMutableString stringWithFormat:
+        @"loadcontroller://import?url=%@&name=%@", [self encode:url], [self encode:fileName]];
+    NSString *hex = [sha256 stringByReplacingOccurrencesOfString:@"sha256:" withString:@""];
+    if (hex.length == 64) [link appendFormat:@"&sha256=%@", [self encode:hex.lowercaseString]];
+    NSURL *target = [NSURL URLWithString:link];
+    if (!target || ![UIApplication.sharedApplication canOpenURL:target]) return NO;
+    [UIApplication.sharedApplication openURL:target options:@{} completionHandler:nil];
+    return YES;
+}
+@end

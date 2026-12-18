@@ -27,4 +27,11 @@ NS_ASSUME_NONNULL_BEGIN
                              disclosure:(BOOL)disclosure;
 @end
 
+/// LCSign 一键导入（loadcontroller://import）
+@interface ABLCSign : NSObject
+/// url: IPA 直链；name: 保存文件名；sha256: 64 位 hex（可空，空则不带校验参数）
+/// 返回 NO 表示没检测到 LCSign（调用方提示用户）
++ (BOOL)importURL:(NSString *)url name:(nullable NSString *)name sha256:(nullable NSString *)sha256;
+@end
+
 NS_ASSUME_NONNULL_END

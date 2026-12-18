@@ -211,6 +211,10 @@
                          message:file.file
                   preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) weakSelf = self;
+    [sheet addAction:[UIAlertAction actionWithTitle:@"导入 LCSign"
+        style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            [weakSelf importToLCSignFile:file forApp:app];
+        }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"下载 IPA"
         style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
             [weakSelf downloadFile:file forApp:app];
@@ -341,6 +345,23 @@
         }];
     delete.image = [UIImage systemImageNamed:@"trash"];
     return [UISwipeActionsConfiguration configurationWithActions:@[delete, download]];
+}
+
+- (void)importToLCSignFile:(ABBackupFile *)file forApp:(ABBackupApp *)app {
+    NSString *server = ABStore.shared.serverURLString;
+    if (server.length == 0) {
+        [ABToast show:@"连接服务器后才能导入备份" inView:self.view];
+        return;
+    }
+    NSCharacterSet *allowed = [NSCharacterSet URLQueryAllowedCharacterSet];
+    NSString *url = [NSString stringWithFormat:@"%@/backup-file?bundle=%@&file=%@&key=%@",
+        server,
+        [app.bundleIdentifier stringByAddingPercentEncodingWithAllowedCharacters:allowed],
+        [file.file stringByAddingPercentEncodingWithAllowedCharacters:allowed],
+        [(ABStore.shared.adminKey ?: @"") stringByAddingPercentEncodingWithAllowedCharacters:allowed]];
+    if (![ABLCSign importURL:url name:file.file sha256:file.sha256]) {
+        [ABToast show:@"没检测到 LCSign，请先安装 LCSign" inView:self.view];
+    }
 }
 
 @end

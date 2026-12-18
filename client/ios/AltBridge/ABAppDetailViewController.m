@@ -99,7 +99,7 @@ typedef NS_ENUM(NSInteger, ABDetailSection) {
     switch ([self sectionAtIndex:section]) {
         case ABDetailSectionVersions: return self.app.versions.count;
         case ABDetailSectionInfo: return [self infoRows].count;
-        case ABDetailSectionActions: return 2;
+        case ABDetailSectionActions: return 3;
         default: return 1;
     }
 }
@@ -116,7 +116,7 @@ typedef NS_ENUM(NSInteger, ABDetailSection) {
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if ([self sectionAtIndex:section] == ABDetailSectionActions) {
-        return @"这里是源内应用的预览与核对。安装请把源地址添加到 SideStore / AltStore，在里面安装。";
+        return @"点「导入 LCSign」可把最新版 IPA 一键导入 LCSign 签名安装；也可以把源地址添加到 SideStore / AltStore。";
     }
     if ([self sectionAtIndex:section] == ABDetailSectionVersions &&
         self.app.latestVersion.sha256.length > 0) {
@@ -227,6 +227,11 @@ typedef NS_ENUM(NSInteger, ABDetailSection) {
 - (UITableViewCell *)actionCellAtRow:(NSInteger)row {
     UITableViewCell *cell = [UITableViewCell new];
     if (row == 0) {
+        cell.contentConfiguration = [ABCells contentWithTitle:@"导入 LCSign（最新版）"
+                                                      subtitle:nil
+                                                        symbol:@"square.and.arrow.down"
+                                                         color:ABTheme.accentColor];
+    } else if (row == 1) {
         cell.contentConfiguration = [ABCells contentWithTitle:@"复制 IPA 下载链接"
                                                       subtitle:nil
                                                         symbol:@"link"
@@ -335,6 +340,8 @@ typedef NS_ENUM(NSInteger, ABDetailSection) {
     if (section == ABDetailSectionActions) {
         NSString *url = self.app.latestVersion.downloadURL;
         if (indexPath.row == 0) {
+            [self importVersionToLCSign:self.app.latestVersion];
+        } else if (indexPath.row == 1) {
             [self ab_copyText:url toast:@"下载链接已复制"];
         } else {
             [self openURLString:url];
@@ -347,6 +354,10 @@ typedef NS_ENUM(NSInteger, ABDetailSection) {
                                  ? version.localizedDescription : nil
                       preferredStyle:UIAlertControllerStyleActionSheet];
         if (version.downloadURL.length > 0) {
+            [sheet addAction:[UIAlertAction actionWithTitle:@"导入 LCSign"
+                style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+                    [self importVersionToLCSign:version];
+                }]];
             [sheet addAction:[UIAlertAction actionWithTitle:@"复制下载链接"
                 style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
                     [self ab_copyText:version.downloadURL toast:@"下载链接已复制"];
@@ -369,6 +380,13 @@ typedef NS_ENUM(NSInteger, ABDetailSection) {
         sheet.popoverPresentationController.sourceRect =
             [tableView cellForRowAtIndexPath:indexPath].bounds;
         [self presentViewController:sheet animated:YES completion:nil];
+    }
+}
+
+- (void)importVersionToLCSign:(ABAppVersion *)version {
+    NSString *name = version.downloadURL.lastPathComponent;
+    if (![ABLCSign importURL:version.downloadURL name:name sha256:version.sha256]) {
+        [ABToast show:@"没检测到 LCSign，请先安装 LCSign" inView:self.view];
     }
 }
 
