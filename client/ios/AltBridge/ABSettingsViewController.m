@@ -318,14 +318,6 @@
     return self.sectionFooters[section];
 }
 
-- (void)tableView:(UITableView *)tableView
-  willDisplayCell:(UITableViewCell *)cell
-forRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (!tableView.isDragging && !tableView.isDecelerating) {
-        [ABMotion animateCell:cell atIndexPath:indexPath];
-    }
-}
-
 - (UITableViewCell *)tableView:(UITableView *)tableView
          cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     NSDictionary *row = self.sections[indexPath.section][indexPath.row];

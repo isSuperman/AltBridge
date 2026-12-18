@@ -314,14 +314,6 @@ typedef NS_ENUM(NSInteger, ABSortMode) {
     return nil;
 }
 
-- (void)tableView:(UITableView *)tableView
-  willDisplayCell:(UITableViewCell *)cell
-forRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (!tableView.isDragging && !tableView.isDecelerating) {
-        [ABMotion animateCell:cell atIndexPath:indexPath];
-    }
-}
-
 - (UITableViewCell *)tableView:(UITableView *)tableView
          cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     if (indexPath.section == 0) return [self headerCell];
