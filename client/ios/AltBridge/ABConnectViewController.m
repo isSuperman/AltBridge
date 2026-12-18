@@ -104,6 +104,14 @@
          forControlEvents:UIControlEventTouchUpInside];
     [stack addArrangedSubview:demoButton];
 
+    UIButtonConfiguration *localConfig = [ABTheme glassButtonConfiguration];
+    localConfig.title = @"本地使用（不连服务端）";
+    localConfig.baseForegroundColor = ABTheme.accentColor;
+    UIButton *localButton = [UIButton buttonWithConfiguration:localConfig primaryAction:nil];
+    [localButton addTarget:self action:@selector(localTapped)
+         forControlEvents:UIControlEventTouchUpInside];
+    [stack addArrangedSubview:localButton];
+
     UILabel *help = [UILabel new];
     help.text = @"管理密钥在哪？\n"
                  @"Docker 首次启动时会在日志里打印，并保存在数据目录的 admin.key 文件里；"
@@ -251,6 +259,14 @@
     [self dismissViewControllerAnimated:YES completion:nil];
 }
 
+- (void)localTapped {
+    ABStore.shared.demoMode = NO;
+    ABStore.shared.localMode = YES;
+    [self dismissViewControllerAnimated:YES completion:^{
+        if (self.onConnected) self.onConnected();
+    }];
+}
+
 - (void)demoTapped {
     ABStore.shared.demoMode = YES;
     [NSNotificationCenter.defaultCenter
@@ -285,6 +301,7 @@
             ABStore.shared.serverURLString = normalized;
             ABStore.shared.adminKey = key;
             ABStore.shared.demoMode = NO;
+            ABStore.shared.localMode = NO;
             [ABTheme successHaptic];
             [NSNotificationCenter.defaultCenter
                 postNotificationName:ABConnectionDidChangeNotification object:nil];

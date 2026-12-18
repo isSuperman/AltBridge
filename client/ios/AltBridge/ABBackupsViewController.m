@@ -52,7 +52,7 @@
         [self updateEmptyState];
         return;
     }
-    if (!ABStore.shared.isConnected) {
+    if (!ABStore.shared.isConnected || ABStore.shared.localMode) {
         self.items = nil;
         [self.refreshControl endRefreshing];
         [self.tableView reloadData];
@@ -101,10 +101,10 @@
     }
     __weak typeof(self) weakSelf = self;
     ABEmptyView *empty;
-    if (!ABStore.shared.isConnected && !ABStore.shared.demoMode) {
+    if (ABStore.shared.localMode || (!ABStore.shared.isConnected && !ABStore.shared.demoMode)) {
         empty = [[ABEmptyView alloc] initWithSymbol:@"server.rack"
-            title:@"还没有连接服务器"
-            message:@"连接后可以查看服务器上备份的 IPA。"
+            title:ABStore.shared.localMode ? @"本地模式没有备份" : @"还没有连接服务器"
+            message:ABStore.shared.localMode ? @"IPA 备份是服务端功能，切换到服务端模式后可用。" : @"连接后可以查看服务器上备份的 IPA。"
             actionTitle:@"连接服务器"];
         empty.actionHandler = ^{
             ABConnectViewController *connect = [ABConnectViewController new];

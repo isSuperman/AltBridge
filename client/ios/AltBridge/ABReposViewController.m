@@ -6,6 +6,7 @@
 #import "ABStore.h"
 #import "ABAPIClient.h"
 #import "ABDemoData.h"
+#import "ABLocalSource.h"
 
 typedef NS_ENUM(NSInteger, ABReposSection) {
     ABReposSectionWatch = 0,
@@ -80,6 +81,37 @@ typedef NS_ENUM(NSInteger, ABReposSection) {
         [self.refreshControl endRefreshing];
         [self.tableView reloadData];
         [self updateEmptyState];
+        return;
+    }
+    if (ABStore.shared.localMode) {
+        ABConfig *config = [ABConfig new];
+        config.watch = [ABStore.shared.localRepos mutableCopy];
+        config.feeds = [ABStore.shared.localFeeds mutableCopy];
+        config.exclude = [NSMutableArray array];
+        self.config = config;
+        self.loadError = nil;
+        [self.refreshControl endRefreshing];
+        [self.tableView reloadData];
+        [self updateEmptyState];
+        __weak typeof(self) weakSelf2 = self;
+        [ABLocalSource fetchForceRefresh:NO completion:^(ABSource *source, NSError *error) {
+            if (!source) return;
+            NSMutableDictionary *map = [NSMutableDictionary dictionary];
+            for (ABSourceApp *app in source.apps) {
+                NSString *url = app.sourceURL ?: @"";
+                NSRange range = [url rangeOfString:@"github.com/"];
+                if (range.location == NSNotFound) continue;
+                NSString *repo = [[url substringFromIndex:range.location + range.length]
+                    componentsSeparatedByString:@"?"].firstObject;
+                repo = [repo stringByTrimmingCharactersInSet:
+                        [NSCharacterSet characterSetWithCharactersInString:@"/"]];
+                NSArray *parts = [repo componentsSeparatedByString:@"/"];
+                if (parts.count >= 2)
+                    map[[NSString stringWithFormat:@"%@/%@", parts[0], parts[1]]] = app;
+            }
+            weakSelf2.appsByRepo = map;
+            [weakSelf2.tableView reloadData];
+        }];
         return;
     }
     if (!ABStore.shared.isConnected) {
@@ -162,6 +194,17 @@ typedef NS_ENUM(NSInteger, ABReposSection) {
 
 /// 把 watch/exclude/feeds 整体提交（和网页管理页一样），成功后用服务端返回的配置刷新
 - (void)saveListsWithToast:(NSString *)toast {
+    if (ABStore.shared.localMode) {
+        ABStore.shared.localRepos = self.config.watch ?: @[];
+        ABStore.shared.localFeeds = self.config.feeds ?: @[];
+        [ABLocalSource invalidateCache];
+        [self.tableView reloadData];
+        if (toast.length > 0) {
+            [ABTheme successHaptic];
+            [ABToast show:toast inView:self.view];
+        }
+        return;
+    }
     if (ABStore.shared.demoMode) {
         [ABToast show:@"演示模式下改动不会保存，连接服务器后即可管理" inView:self.view];
         self.config = ABDemoData.config;
@@ -338,7 +381,7 @@ typedef NS_ENUM(NSInteger, ABReposSection) {
 }
 
 - (BOOL)ensureConnected {
-    if (ABStore.shared.isConnected || ABStore.shared.demoMode) return YES;
+    if (ABStore.shared.isConnected || ABStore.shared.demoMode || ABStore.shared.localMode) return YES;
     ABConnectViewController *connect = [ABConnectViewController new];
     UINavigationController *nav = [[UINavigationController alloc]
         initWithRootViewController:connect];

@@ -24,6 +24,7 @@
 		E8BFCC500DCFC781113E9F0F /* ABSceneDelegate.m in Sources */ = {isa = PBXBuildFile; fileRef = 7166AD1243EF8FDEF65560A6 /* ABSceneDelegate.m */; };
 		80C1F387BF5AE0D603E9F5B2 /* ABSettingsViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = AE39B866B2CC6017C41692C4 /* ABSettingsViewController.m */; };
 		D81E925562FD601AE33168D9 /* ABStore.m in Sources */ = {isa = PBXBuildFile; fileRef = 20BE8C7467B748EB96076435 /* ABStore.m */; };
+		AB10CA100000000000000001 /* ABLocalSource.m in Sources */ = {isa = PBXBuildFile; fileRef = AB10CA100000000000000002 /* ABLocalSource.m */; };
 		997A64E8A62FB713555A0BE7 /* ABTheme.m in Sources */ = {isa = PBXBuildFile; fileRef = 6FA29E4CEB876BAB685F46F5 /* ABTheme.m */; };
 		2726C8A3266179D2332BD41A /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = 6C7F72229652B693B177610D /* main.m */; };
 		34D1C3918DFA7402EEC1D1FA /* Icon-1024.png in Resources */ = {isa = PBXBuildFile; fileRef = A86C2466A068210FAEB08B1B /* Icon-1024.png */; };
@@ -63,6 +64,8 @@
 		7166AD1243EF8FDEF65560A6 /* ABSceneDelegate.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ABSceneDelegate.m; sourceTree = "<group>"; };
 		AE39B866B2CC6017C41692C4 /* ABSettingsViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ABSettingsViewController.m; sourceTree = "<group>"; };
 		20BE8C7467B748EB96076435 /* ABStore.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ABStore.m; sourceTree = "<group>"; };
+		AB10CA100000000000000002 /* ABLocalSource.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ABLocalSource.m; sourceTree = "<group>"; };
+		AB10CA100000000000000003 /* ABLocalSource.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ABLocalSource.h; sourceTree = "<group>"; };
 		6FA29E4CEB876BAB685F46F5 /* ABTheme.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ABTheme.m; sourceTree = "<group>"; };
 		6C7F72229652B693B177610D /* main.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
 		2F9A1CC7C28FC4344F19CCBA /* ABAPIClient.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ABAPIClient.h; sourceTree = "<group>"; };
@@ -142,6 +145,8 @@
 				7166AD1243EF8FDEF65560A6 /* ABSceneDelegate.m */,
 				AE39B866B2CC6017C41692C4 /* ABSettingsViewController.m */,
 				20BE8C7467B748EB96076435 /* ABStore.m */,
+				AB10CA100000000000000002 /* ABLocalSource.m */,
+				AB10CA100000000000000003 /* ABLocalSource.h */,
 				6FA29E4CEB876BAB685F46F5 /* ABTheme.m */,
 				6C7F72229652B693B177610D /* main.m */,
 				2F9A1CC7C28FC4344F19CCBA /* ABAPIClient.h */,
@@ -302,6 +307,7 @@
 				E8BFCC500DCFC781113E9F0F /* ABSceneDelegate.m in Sources */,
 				80C1F387BF5AE0D603E9F5B2 /* ABSettingsViewController.m in Sources */,
 				D81E925562FD601AE33168D9 /* ABStore.m in Sources */,
+				AB10CA100000000000000001 /* ABLocalSource.m in Sources */,
 				997A64E8A62FB713555A0BE7 /* ABTheme.m in Sources */,
 				2726C8A3266179D2332BD41A /* main.m in Sources */,
 			);

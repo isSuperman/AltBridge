@@ -6,6 +6,7 @@
 #import "ABStore.h"
 #import "ABAPIClient.h"
 #import "ABDemoData.h"
+#import "ABLocalSource.h"
 
 typedef NS_ENUM(NSInteger, ABSortMode) {
     ABSortModeDefault = 0,
@@ -147,7 +148,7 @@ typedef NS_ENUM(NSInteger, ABSortMode) {
         [self updateEmptyState];
         return;
     }
-    if (!ABStore.shared.isConnected) {
+    if (!ABStore.shared.isConnected && !ABStore.shared.localMode) {
         self.source = nil;
         [self applyFilterAndSort];
         [self updateEmptyState];
@@ -157,6 +158,22 @@ typedef NS_ENUM(NSInteger, ABSortMode) {
     self.loading = YES;
     if (!self.source) [self updateEmptyState];
     __weak typeof(self) weakSelf = self;
+    if (ABStore.shared.localMode) {
+        [ABLocalSource fetchForceRefresh:NO completion:^(ABSource *source, NSError *error) {
+            weakSelf.loading = NO;
+            [weakSelf.refreshControl endRefreshing];
+            if (error) {
+                if (!weakSelf.source) weakSelf.loadError = error;
+                else [ABToast showError:error inView:weakSelf.view];
+            } else {
+                weakSelf.source = source;
+                weakSelf.loadError = nil;
+            }
+            [weakSelf applyFilterAndSort];
+            [weakSelf updateEmptyState];
+        }];
+        return;
+    }
     [ABAPIClient.shared fetchSourceForceRefresh:NO
         completion:^(ABSource *source, NSError *error) {
             weakSelf.loading = NO;
@@ -174,6 +191,11 @@ typedef NS_ENUM(NSInteger, ABSortMode) {
 }
 
 - (void)pullToRefresh {
+    if (ABStore.shared.localMode) {
+        [ABLocalSource invalidateCache];
+        [self reloadData];
+        return;
+    }
     if (ABStore.shared.demoMode || !ABStore.shared.isConnected) {
         [self.refreshControl endRefreshing];
         [self reloadData];
@@ -185,6 +207,11 @@ typedef NS_ENUM(NSInteger, ABSortMode) {
 - (void)forceRefresh {
     if (ABStore.shared.demoMode) {
         [ABToast show:@"演示模式下没有服务器可刷新" inView:self.view];
+        return;
+    }
+    if (ABStore.shared.localMode) {
+        [ABLocalSource invalidateCache];
+        [self reloadData];
         return;
     }
     if (!ABStore.shared.isConnected) {
@@ -221,10 +248,16 @@ typedef NS_ENUM(NSInteger, ABSortMode) {
     }
     ABEmptyView *empty;
     __weak typeof(self) weakSelf = self;
-    if (!ABStore.shared.isConnected && !ABStore.shared.demoMode) {
+    if (ABStore.shared.localMode && ABStore.shared.localRepos.count == 0 &&
+        ABStore.shared.localFeeds.count == 0) {
+        empty = [[ABEmptyView alloc] initWithSymbol:@"bag"
+            title:@"本地商店还是空的"
+            message:@"到「收录仓库」页添加 GitHub 仓库或订阅 AltStore 源地址，这里就会列出应用。"
+            actionTitle:nil];
+    } else if (!ABStore.shared.isConnected && !ABStore.shared.demoMode && !ABStore.shared.localMode) {
         empty = [[ABEmptyView alloc] initWithSymbol:@"server.rack"
             title:@"还没有连接服务器"
-            message:@"这是 AltBridge 源服务端的管理端。连接你的服务器后，这里预览源对外提供的内容。"
+            message:@"连接你的 AltBridge 服务器管理源，或者切换到本地模式直接逛 GitHub Release。"
             actionTitle:@"连接服务器"];
         empty.actionHandler = ^{ [weakSelf presentConnect]; };
     } else if (self.loading && !self.source) {
@@ -404,6 +437,7 @@ typedef NS_ENUM(NSInteger, ABSortMode) {
                 [ABToast show:@"连接服务器后才能复制源地址" inView:weakSelf.view];
             }
         }]];
+    copyButton.hidden = ABStore.shared.localMode;
     copyButton.translatesAutoresizingMaskIntoConstraints = NO;
     [card addSubview:copyButton];
 
@@ -426,6 +460,7 @@ typedef NS_ENUM(NSInteger, ABSortMode) {
             share.popoverPresentationController.sourceView = action.sender;
             [weakSelf presentViewController:share animated:YES completion:nil];
         }]];
+    shareButton.hidden = ABStore.shared.localMode;
     shareButton.translatesAutoresizingMaskIntoConstraints = NO;
     [card addSubview:shareButton];
 

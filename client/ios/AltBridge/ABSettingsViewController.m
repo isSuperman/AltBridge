@@ -183,11 +183,21 @@
         [server addObject:[self row:@"connect" title:@"连接服务器" value:@"未连接"
                              symbol:@"server.rack" color:ABTheme.accentColor disclosure:YES]];
     }
+    // 本地模式开关（与服务端模式二选一，本地仓库/订阅源存在手机上）
+    [server addObject:[self switchRow:@"localMode" title:@"本地模式（不连服务端）"
+                               symbol:@"bag" color:UIColor.systemOrangeColor
+                                   on:ABStore.shared.localMode enabled:YES]];
+    if (ABStore.shared.localMode) {
+        [server addObject:[self row:@"localToken" title:@"GitHub Token"
+                              value:ABStore.shared.githubToken.length > 0 ? @"已设置" : @"未设置"
+                             symbol:@"key" color:UIColor.systemGrayColor disclosure:YES]];
+    }
     [sections addObject:server];
     [titles addObject:@""];
-    [footers addObject:connected
-        ? @"管理密钥只保存在这台设备的钥匙串里。"
-        : @"连接你的 AltBridge 源服务端后，这里管理它的全部配置。"];
+    [footers addObject:ABStore.shared.localMode
+        ? @"本地模式直连 GitHub Release，仓库和订阅源存在手机上；填 GitHub Token 可提高接口限额。"
+        : (connected ? @"管理密钥只保存在这台设备的钥匙串里。"
+                     : @"连接你的 AltBridge 源服务端后，这里管理它的全部配置。")];
 
     if (config) {
         // 源设置
@@ -360,6 +370,11 @@
 }
 
 - (void)switchToggled:(NSString *)key isOn:(BOOL)isOn {
+    if ([key isEqualToString:@"localMode"]) {
+        ABStore.shared.localMode = isOn;
+        [ABToast show:isOn ? @"已切换到本地模式" : @"已切换到服务端模式" inView:self.view];
+        return;
+    }
     // 先本地更新，保存失败会重新拉配置回滚
     if ([key isEqualToString:@"prerelease"]) self.config.prerelease = isOn;
     if ([key isEqualToString:@"autoProxy"]) self.config.autoProxy = isOn;
@@ -396,6 +411,8 @@
         [self editTTL];
     } else if ([key isEqualToString:@"refresh"]) {
         [self refreshSource];
+    } else if ([key isEqualToString:@"localToken"]) {
+        [self editLocalToken];
     } else if ([key isEqualToString:@"token"]) {
         [self editToken];
     } else if ([key isEqualToString:@"mirrors"]) {
@@ -419,6 +436,32 @@
     UINavigationController *nav = [[UINavigationController alloc]
         initWithRootViewController:connect];
     [self presentViewController:nav animated:YES completion:nil];
+}
+
+- (void)editLocalToken {
+    UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:@"GitHub Token"
+                         message:@"可选。匿名限额 60 次/小时，填 Token 后 5000 次/小时。只存在钥匙串里。"
+                  preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
+        field.placeholder = @"ghp_… / github_pat_…";
+        field.secureTextEntry = YES;
+        field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        field.autocorrectionType = UITextAutocorrectionTypeNo;
+    }];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"保存"
+        style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            NSString *value = [alert.textFields.firstObject.text
+                stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            ABStore.shared.githubToken = value.length > 0 ? value : nil;
+            [ABToast show:value.length > 0 ? @"Token 已保存" : @"Token 已清除" inView:weakSelf.view];
+            [weakSelf rebuildSections];
+            [weakSelf.tableView reloadData];
+        }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消"
+        style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)confirmDisconnect {

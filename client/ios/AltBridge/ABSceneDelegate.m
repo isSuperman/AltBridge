@@ -53,7 +53,7 @@
     [self.window makeKeyAndVisible];
 
     // 首次打开且没连接过：直接把连接页推到面前（可关掉先逛）
-    if (!ABStore.shared.isConnected && !ABStore.shared.demoMode) {
+    if (!ABStore.shared.isConnected && !ABStore.shared.demoMode && !ABStore.shared.localMode) {
         dispatch_async(dispatch_get_main_queue(), ^{
             ABConnectViewController *connect = [ABConnectViewController new];
             UINavigationController *nav = [[UINavigationController alloc]

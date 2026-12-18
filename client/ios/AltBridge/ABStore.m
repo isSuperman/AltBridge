@@ -6,6 +6,7 @@ NSNotificationName const ABConnectionDidChangeNotification = @"ABConnectionDidCh
 static NSString *const kServerURLKey = @"ab.serverURL";
 static NSString *const kKeychainService = @"app.altbridge.client";
 static NSString *const kKeychainAccount = @"admin-key";
+static NSString *const kTokenAccount = @"github-token";
 
 @implementation ABStore
 
@@ -62,6 +63,51 @@ static NSString *const kKeychainAccount = @"admin-key";
     if (adminKey.length == 0) return;
     NSMutableDictionary *item = [query mutableCopy];
     item[(__bridge id)kSecValueData] = [adminKey dataUsingEncoding:NSUTF8StringEncoding];
+    item[(__bridge id)kSecAttrAccessible] = (__bridge id)kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly;
+    SecItemAdd((__bridge CFDictionaryRef)item, NULL);
+}
+
+- (BOOL)localMode {
+    return [NSUserDefaults.standardUserDefaults boolForKey:@"ab.localMode"];
+}
+- (void)setLocalMode:(BOOL)localMode {
+    [NSUserDefaults.standardUserDefaults setBool:localMode forKey:@"ab.localMode"];
+    [NSNotificationCenter.defaultCenter postNotificationName:ABConnectionDidChangeNotification object:nil];
+}
+- (NSArray<NSString *> *)localRepos {
+    return [NSUserDefaults.standardUserDefaults arrayForKey:@"ab.localRepos"] ?: @[];
+}
+- (void)setLocalRepos:(NSArray<NSString *> *)localRepos {
+    [NSUserDefaults.standardUserDefaults setObject:localRepos ?: @[] forKey:@"ab.localRepos"];
+}
+- (NSArray<NSString *> *)localFeeds {
+    return [NSUserDefaults.standardUserDefaults arrayForKey:@"ab.localFeeds"] ?: @[];
+}
+- (void)setLocalFeeds:(NSArray<NSString *> *)localFeeds {
+    [NSUserDefaults.standardUserDefaults setObject:localFeeds ?: @[] forKey:@"ab.localFeeds"];
+}
+- (NSString *)githubToken {
+    NSDictionary *query = @{
+        (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
+        (__bridge id)kSecAttrService: kKeychainService,
+        (__bridge id)kSecAttrAccount: kTokenAccount,
+        (__bridge id)kSecReturnData: @YES,
+        (__bridge id)kSecMatchLimit: (__bridge id)kSecMatchLimitOne,
+    };
+    CFTypeRef result = NULL;
+    if (SecItemCopyMatching((__bridge CFDictionaryRef)query, &result) != errSecSuccess || !result) return nil;
+    return [[NSString alloc] initWithData:(__bridge_transfer NSData *)result encoding:NSUTF8StringEncoding];
+}
+- (void)setGithubToken:(NSString *)githubToken {
+    NSDictionary *query = @{
+        (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
+        (__bridge id)kSecAttrService: kKeychainService,
+        (__bridge id)kSecAttrAccount: kTokenAccount,
+    };
+    SecItemDelete((__bridge CFDictionaryRef)query);
+    if (githubToken.length == 0) return;
+    NSMutableDictionary *item = [query mutableCopy];
+    item[(__bridge id)kSecValueData] = [githubToken dataUsingEncoding:NSUTF8StringEncoding];
     item[(__bridge id)kSecAttrAccessible] = (__bridge id)kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly;
     SecItemAdd((__bridge CFDictionaryRef)item, NULL);
 }

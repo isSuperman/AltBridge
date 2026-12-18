@@ -8,6 +8,11 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) NSString *serverURLString;
 @property (nonatomic, copy, nullable) NSString *adminKey;
 @property (nonatomic, assign) BOOL demoMode;
+/// 本地模式：不连服务端，本地收录仓库 + 订阅源，直连 GitHub
+@property (nonatomic, assign) BOOL localMode;
+@property (nonatomic, copy) NSArray<NSString *> *localRepos;
+@property (nonatomic, copy) NSArray<NSString *> *localFeeds;
+@property (nonatomic, copy, nullable) NSString *githubToken;
 @property (nonatomic, readonly) BOOL isConnected;
 - (nullable NSURL *)serverURL;
 - (void)disconnect;
