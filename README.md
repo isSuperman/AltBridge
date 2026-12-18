@@ -115,7 +115,7 @@ AltBridge/
 
 | 产物 | 方式 | 触发 |
 |---|---|---|
-| Docker 镜像 tar | GitHub Actions（`.github/workflows/build-docker.yml`） | 打 `server-v*` tag（正式版），或手动 Run workflow（快照）；产物 `altbridge-server-<版本>-linux-amd64.tar` 上传到对应 Release |
+| Docker 镜像 tar | Muse 本地构建上传，或手动 Run workflow（`.github/workflows/build-docker.yml`，仅手动触发） | 正式版打 `server-v*` tag 后本地构建（不自动触发 Actions，避免重复构建和额度消耗）；快照手动 Run workflow 不填 tag；产物 `altbridge-server-<版本>-linux-amd64.tar` 上传到对应 Release |
 | iOS IPA | GitHub Actions（`.github/workflows/build-ios-ipa.yml`） | `client/ios/**` 有改动自动构建；打 `ios-v*` tag 时把 `AltBridge-iOS-<版本>.ipa` 挂到 Release |
 
 本地构建：

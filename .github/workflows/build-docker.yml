@@ -1,8 +1,8 @@
 name: Build Docker Image
 
 # Docker 镜像构建（原 CircleCI 迁移至此，不再消耗 CircleCI 额度）
-# 正式版：打 server-v<版本> 标签自动构建，产物挂到对应 Release
-# 快照：手动 Run workflow（不填 tag），产物挂到 docker-<日期时间> Release
+# 只手动触发：正式版由 Muse 本地构建上传时，打 server-v<版本> 标签不会再自动触发本工作流，避免重复构建/重复上传、也不吃 Actions 额度
+# 需要用 Actions 构建时手动 Run workflow：填 tag 为正式版，不填为快照（docker-<日期时间> Release）
 
 on:
   workflow_dispatch:
@@ -11,9 +11,6 @@ on:
         description: "正式版标签（如 server-v1.0.0）；留空为快照构建"
         required: false
         default: ""
-  push:
-    tags:
-      - "server-v*"
 
 permissions:
   contents: write
