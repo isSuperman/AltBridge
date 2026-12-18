@@ -38,6 +38,17 @@
         [self navWithRoot:[ABSettingsViewController new]
                     title:@"设置" symbol:@"gearshape" selectedSymbol:@"gearshape.fill"],
     ];
+    // iOS 26 液态玻璃：滚动时标签栏自动收缩（老 SDK 编译，用 selector 守卫调用）
+    if ([tabs respondsToSelector:NSSelectorFromString(@"setTabBarMinimizeBehavior:")]) {
+        NSMethodSignature *sig = [tabs methodSignatureForSelector:
+            NSSelectorFromString(@"setTabBarMinimizeBehavior:")];
+        NSInvocation *inv = [NSInvocation invocationWithMethodSignature:sig];
+        inv.target = tabs;
+        inv.selector = NSSelectorFromString(@"setTabBarMinimizeBehavior:");
+        NSInteger behavior = 2; // UITabBarMinimizeBehaviorOnScrollDown
+        [inv setArgument:&behavior atIndex:2];
+        [inv invoke];
+    }
     self.window.rootViewController = tabs;
     [self.window makeKeyAndVisible];
 

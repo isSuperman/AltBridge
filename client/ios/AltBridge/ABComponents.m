@@ -224,33 +224,35 @@
     UIListContentConfiguration *content =
         [self contentWithTitle:title subtitle:nil symbol:symbol color:color];
     cell.contentConfiguration = content;
-    if (value.length > 0) {
-        UILabel *valueLabel = [UILabel new];
-        valueLabel.text = value;
-        valueLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
-        valueLabel.textColor = UIColor.secondaryLabelColor;
-        valueLabel.adjustsFontForContentSizeCategory = YES;
-        [valueLabel sizeToFit];
-        cell.accessoryView = valueLabel;
-    }
-    cell.accessoryType = disclosure ? UITableViewCellAccessoryDisclosureIndicator
-                                    : UITableViewCellAccessoryNone;
-    if (value.length > 0 && disclosure) {
-        // 值 + 箭头同时出现时，自己拼一个 accessoryView
-        UILabel *valueLabel = (UILabel *)cell.accessoryView;
-        UIImageView *chevron = [[UIImageView alloc] initWithImage:
-            [ABTheme symbol:@"chevron.right" pointSize:13 weight:UIImageSymbolWeightSemibold]];
-        chevron.tintColor = UIColor.tertiaryLabelColor;
-        chevron.contentMode = UIViewContentModeCenter;
-        UIStackView *stack = [[UIStackView alloc]
-            initWithArrangedSubviews:@[valueLabel, chevron]];
+    // 统一自绘 accessory：值 + 固定宽度箭头槽，所有行箭头右边缘/大小一致，不错位
+    if (value.length > 0 || disclosure) {
+        NSMutableArray<UIView *> *parts = [NSMutableArray array];
+        if (value.length > 0) {
+            UILabel *valueLabel = [UILabel new];
+            valueLabel.text = value;
+            valueLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+            valueLabel.textColor = UIColor.secondaryLabelColor;
+            valueLabel.adjustsFontForContentSizeCategory = YES;
+            [parts addObject:valueLabel];
+        }
+        if (disclosure) {
+            UIImageView *chevron = [[UIImageView alloc] initWithImage:
+                [ABTheme symbol:@"chevron.right" pointSize:13
+                         weight:UIImageSymbolWeightSemibold]];
+            chevron.tintColor = UIColor.tertiaryLabelColor;
+            chevron.contentMode = UIViewContentModeCenter;
+            [chevron.widthAnchor constraintEqualToConstant:14].active = YES;
+            [parts addObject:chevron];
+        }
+        UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:parts];
         stack.axis = UILayoutConstraintAxisHorizontal;
         stack.spacing = 6;
         stack.alignment = UIStackViewAlignmentCenter;
-        [stack sizeToFit];
+        stack.frame = CGRectMake(0, 0, [stack systemLayoutSizeFittingSize:
+            UILayoutFittingCompressedSize].width, 30);
         cell.accessoryView = stack;
-        cell.accessoryType = UITableViewCellAccessoryNone;
     }
+    cell.accessoryType = UITableViewCellAccessoryNone;
     return cell;
 }
 

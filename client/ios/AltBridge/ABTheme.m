@@ -130,47 +130,72 @@
 @implementation ABToast
 
 + (void)show:(NSString *)message inView:(UIView *)view {
+    [self show:message symbol:@"checkmark.circle.fill" inView:view];
+}
+
++ (void)show:(NSString *)message symbol:(NSString *)symbol inView:(UIView *)view {
     if (!view || message.length == 0) return;
     dispatch_async(dispatch_get_main_queue(), ^{
         UIView *host = view.window ?: view;
+        // 顶部胶囊提示：图标 + 文字，iOS 26 用液态玻璃，老系统用厚材质
+        UIVisualEffect *effect = nil;
+        Class glassClass = NSClassFromString(@"UIGlassEffect");
+        if (glassClass) {
+            effect = [[glassClass alloc] init];
+        } else {
+            effect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThickMaterial];
+        }
+        UIVisualEffectView *pill = [[UIVisualEffectView alloc] initWithEffect:effect];
+        pill.layer.cornerRadius = 22;
+        pill.layer.cornerCurve = kCACornerCurveContinuous;
+        pill.clipsToBounds = YES;
+        pill.layer.borderWidth = 0.5;
+        pill.layer.borderColor = [UIColor.separatorColor
+            colorWithAlphaComponent:0.5].CGColor;
+        pill.alpha = 0;
+        pill.translatesAutoresizingMaskIntoConstraints = NO;
+
+        UIImageView *icon = [[UIImageView alloc] initWithImage:
+            [ABTheme symbol:symbol pointSize:17 weight:UIImageSymbolWeightSemibold]];
+        icon.tintColor = ABTheme.accentColor;
+        icon.contentMode = UIViewContentModeScaleAspectFit;
+        icon.translatesAutoresizingMaskIntoConstraints = NO;
+
         UILabel *label = [UILabel new];
         label.text = message;
         label.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
         label.textColor = UIColor.labelColor;
-        label.numberOfLines = 0;
-        label.textAlignment = NSTextAlignmentCenter;
+        label.numberOfLines = 2;
         label.translatesAutoresizingMaskIntoConstraints = NO;
 
-        UIVisualEffectView *pill = [[UIVisualEffectView alloc]
-            initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThickMaterial]];
-        pill.layer.cornerRadius = 18;
-        pill.layer.cornerCurve = kCACornerCurveContinuous;
-        pill.clipsToBounds = YES;
-        pill.alpha = 0;
-        pill.translatesAutoresizingMaskIntoConstraints = NO;
+        [pill.contentView addSubview:icon];
         [pill.contentView addSubview:label];
         [host addSubview:pill];
-
         [NSLayoutConstraint activateConstraints:@[
-            [label.topAnchor constraintEqualToAnchor:pill.contentView.topAnchor constant:10],
-            [label.bottomAnchor constraintEqualToAnchor:pill.contentView.bottomAnchor constant:-10],
-            [label.leadingAnchor constraintEqualToAnchor:pill.contentView.leadingAnchor constant:16],
+            [icon.leadingAnchor constraintEqualToAnchor:pill.contentView.leadingAnchor constant:14],
+            [icon.centerYAnchor constraintEqualToAnchor:pill.contentView.centerYAnchor],
+            [icon.widthAnchor constraintEqualToConstant:20],
+            [icon.heightAnchor constraintEqualToConstant:20],
+            [label.leadingAnchor constraintEqualToAnchor:icon.trailingAnchor constant:8],
             [label.trailingAnchor constraintEqualToAnchor:pill.contentView.trailingAnchor constant:-16],
+            [label.topAnchor constraintEqualToAnchor:pill.contentView.topAnchor constant:11],
+            [label.bottomAnchor constraintEqualToAnchor:pill.contentView.bottomAnchor constant:-11],
             [pill.centerXAnchor constraintEqualToAnchor:host.centerXAnchor],
-            [pill.bottomAnchor constraintEqualToAnchor:host.safeAreaLayoutGuide.bottomAnchor constant:-24],
-            [pill.widthAnchor constraintLessThanOrEqualToAnchor:host.widthAnchor multiplier:0.86],
+            [pill.topAnchor constraintEqualToAnchor:host.safeAreaLayoutGuide.topAnchor constant:10],
+            [pill.widthAnchor constraintLessThanOrEqualToAnchor:host.widthAnchor multiplier:0.9],
         ]];
-        pill.transform = CGAffineTransformMakeTranslation(0, 12);
-        [UIView animateWithDuration:0.32 delay:0 usingSpringWithDamping:0.85 initialSpringVelocity:0.4
-                            options:UIViewAnimationOptionCurveEaseOut animations:^{
+        pill.transform = CGAffineTransformMakeTranslation(0, -16);
+        [UIView animateWithDuration:0.38 delay:0 usingSpringWithDamping:0.82
+              initialSpringVelocity:0.5 options:UIViewAnimationOptionCurveEaseOut
+                         animations:^{
             pill.alpha = 1;
             pill.transform = CGAffineTransformIdentity;
         } completion:nil];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.2 * NSEC_PER_SEC)),
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.4 * NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{
-            [UIView animateWithDuration:0.28 animations:^{
+            [UIView animateWithDuration:0.3 animations:^{
                 pill.alpha = 0;
-                pill.transform = CGAffineTransformMakeTranslation(0, 8);
+                pill.transform = CGAffineTransformMakeTranslation(0, -12);
             } completion:^(BOOL finished) { [pill removeFromSuperview]; }];
         });
     });
@@ -178,7 +203,7 @@
 
 + (void)showError:(NSError *)error inView:(UIView *)view {
     [ABTheme errorHaptic];
-    [self show:error.localizedDescription ?: @"出错了，请稍后再试" inView:view];
+    [self show:error.localizedDescription ?: @"出错了，请稍后再试" symbol:@"exclamationmark.circle.fill" inView:view];
 }
 
 @end
@@ -290,7 +315,8 @@
 
 - (void)setIconURL:(NSURL *)url name:(NSString *)name tintHex:(NSString *)tintHex {
     UIColor *tint = [ABTheme colorFromHex:tintHex fallback:ABTheme.accentColor];
-    self.image = [ABImageLoader placeholderImageForName:name tint:tint];
+    UIImage *cached = url ? [ABImageLoader cachedImageAtURL:url] : nil;
+    self.image = cached ?: [ABImageLoader placeholderImageForName:name tint:tint];
     self.requestedURL = url;
     if (!url) return;
     __weak typeof(self) weakSelf = self;
