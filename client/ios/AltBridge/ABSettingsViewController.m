@@ -52,7 +52,7 @@
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"设置";
+    self.title = @"服务端";
     self.navigationController.navigationBar.prefersLargeTitles = YES;
     UIRefreshControl *refresh = [UIRefreshControl new];
     [refresh addTarget:self action:@selector(reloadData)
@@ -179,7 +179,7 @@
     [titles addObject:@"服务器"];
     [footers addObject:connected
         ? @"管理密钥只保存在这台设备的钥匙串里。"
-        : @"连接你的 AltBridge 服务器后，这里会出现全部设置。"];
+        : @"连接你的 AltBridge 源服务端后，这里管理它的全部配置。"];
 
     if (config) {
         // 源设置
@@ -258,7 +258,7 @@
     NSString *build = [NSBundle.mainBundle
         objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"1";
     [sections addObject:@[
-        [self row:@"about" title:@"AltBridge 客户端"
+        [self row:@"about" title:@"AltBridge 管理端"
             value:[NSString stringWithFormat:@"%@ (%@)", version, build]
            symbol:@"info.circle" color:UIColor.systemGrayColor disclosure:NO],
         [self row:@"github" title:@"AltBridge 项目主页" value:nil

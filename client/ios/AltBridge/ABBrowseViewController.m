@@ -31,7 +31,7 @@ typedef NS_ENUM(NSInteger, ABSortMode) {
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"应用";
+    self.title = @"源预览";
     self.navigationController.navigationBar.prefersLargeTitles = YES;
     self.visibleApps = @[];
     [self.tableView registerClass:ABAppCell.class forCellReuseIdentifier:@"app"];
@@ -39,7 +39,7 @@ typedef NS_ENUM(NSInteger, ABSortMode) {
     self.searchController = [[UISearchController alloc] initWithSearchResultsController:nil];
     self.searchController.searchResultsUpdater = self;
     self.searchController.obscuresBackgroundDuringPresentation = NO;
-    self.searchController.searchBar.placeholder = @"搜索应用、开发者或 Bundle ID";
+    self.searchController.searchBar.placeholder = @"搜索源内应用、开发者或 Bundle ID";
     self.navigationItem.searchController = self.searchController;
     self.definesPresentationContext = YES;
 
@@ -222,12 +222,12 @@ typedef NS_ENUM(NSInteger, ABSortMode) {
     if (!ABStore.shared.isConnected && !ABStore.shared.demoMode) {
         empty = [[ABEmptyView alloc] initWithSymbol:@"server.rack"
             title:@"还没有连接服务器"
-            message:@"连接你的 AltBridge 后，这里会显示应用源里的全部应用。"
+            message:@"这是 AltBridge 源服务端的管理端。连接你的服务器后，这里预览源对外提供的内容。"
             actionTitle:@"连接服务器"];
         empty.actionHandler = ^{ [weakSelf presentConnect]; };
     } else if (self.loading && !self.source) {
         empty = [[ABEmptyView alloc] initWithSymbol:@"arrow.triangle.2.circlepath"
-            title:@"正在加载应用源"
+            title:@"正在读取源数据"
             message:@"服务器冷启动时重建源需要 10~60 秒，请稍等。"
             actionTitle:nil];
     } else if (self.loadError) {
@@ -238,13 +238,13 @@ typedef NS_ENUM(NSInteger, ABSortMode) {
         empty.actionHandler = ^{ [weakSelf reloadData]; };
     } else if (self.searchController.searchBar.text.length > 0) {
         empty = [[ABEmptyView alloc] initWithSymbol:@"magnifyingglass"
-            title:@"没有找到应用"
+            title:@"源内没有匹配的应用"
             message:@"换个关键词试试。"
             actionTitle:nil];
     } else {
         empty = [[ABEmptyView alloc] initWithSymbol:@"tray"
-            title:@"源里还没有应用"
-            message:@"到「仓库」页添加 GitHub 仓库，服务器会自动把 Release 转成应用。"
+            title:@"源内还没有应用"
+            message:@"到「收录」页添加 GitHub 仓库，服务端会自动把 Release 生成源内应用。"
             actionTitle:nil];
     }
     self.tableView.backgroundView = empty;
@@ -309,7 +309,7 @@ typedef NS_ENUM(NSInteger, ABSortMode) {
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     if (section == 1 && self.visibleApps.count > 0) {
-        return [NSString stringWithFormat:@"全部应用 · %lu", (unsigned long)self.visibleApps.count];
+        return [NSString stringWithFormat:@"源内应用 · %lu", (unsigned long)self.visibleApps.count];
     }
     return nil;
 }
@@ -355,7 +355,7 @@ typedef NS_ENUM(NSInteger, ABSortMode) {
 
     UILabel *subtitle = [UILabel new];
     subtitle.text = self.source.subtitle.length > 0
-        ? self.source.subtitle : @"GitHub Release → AltStore / SideStore 应用源";
+        ? self.source.subtitle : @"AltBridge 源服务端 · GitHub Release → AltStore / SideStore 源";
     subtitle.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
     subtitle.textColor = [UIColor.whiteColor colorWithAlphaComponent:0.88];
     subtitle.adjustsFontForContentSizeCategory = YES;
@@ -364,7 +364,7 @@ typedef NS_ENUM(NSInteger, ABSortMode) {
     [card addSubview:subtitle];
 
     NSMutableArray *stats = [NSMutableArray array];
-    [stats addObject:[NSString stringWithFormat:@"%lu 个应用",
+    [stats addObject:[NSString stringWithFormat:@"收录 %lu 个应用",
                       (unsigned long)self.source.apps.count]];
     if (self.source.generatedAt) {
         [stats addObject:[NSString stringWithFormat:@"更新于 %@",

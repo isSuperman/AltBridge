@@ -116,7 +116,7 @@ typedef NS_ENUM(NSInteger, ABDetailSection) {
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if ([self sectionAtIndex:section] == ABDetailSectionActions) {
-        return @"下载链接是 GitHub Release 里的 IPA 直链。想直接安装，把源地址添加到 SideStore / AltStore 后在里面安装即可。";
+        return @"这里是源内应用的预览与核对。安装请把源地址添加到 SideStore / AltStore，在里面安装。";
     }
     if ([self sectionAtIndex:section] == ABDetailSectionVersions &&
         self.app.latestVersion.sha256.length > 0) {

@@ -29,14 +29,14 @@
     UITabBarController *tabs = [UITabBarController new];
     tabs.viewControllers = @[
         [self navWithRoot:[ABBrowseViewController new]
-                    title:@"应用" symbol:@"square.grid.2x2" selectedSymbol:@"square.grid.2x2.fill"],
+                    title:@"源预览" symbol:@"rectangle.stack" selectedSymbol:@"rectangle.stack.fill"],
         [self navWithRoot:[ABReposViewController new]
-                    title:@"仓库" symbol:@"chevron.left.forwardslash.chevron.right"
+                    title:@"收录" symbol:@"chevron.left.forwardslash.chevron.right"
            selectedSymbol:@"chevron.left.forwardslash.chevron.right"],
         [self navWithRoot:[ABBackupsViewController new]
                     title:@"备份" symbol:@"externaldrive" selectedSymbol:@"externaldrive.fill"],
         [self navWithRoot:[ABSettingsViewController new]
-                    title:@"设置" symbol:@"gearshape" selectedSymbol:@"gearshape.fill"],
+                    title:@"服务端" symbol:@"server.rack" selectedSymbol:@"server.rack"],
     ];
     // iOS 26 液态玻璃：滚动时标签栏自动收缩（老 SDK 编译，用 selector 守卫调用）
     if ([tabs respondsToSelector:NSSelectorFromString(@"setTabBarMinimizeBehavior:")]) {

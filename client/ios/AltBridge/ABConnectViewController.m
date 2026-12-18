@@ -42,7 +42,7 @@
     [stack addArrangedSubview:title];
 
     UILabel *subtitle = [UILabel new];
-    subtitle.text = @"填上服务器地址和管理密钥，就能在手机上管理应用源、仓库和 IPA 备份。";
+    subtitle.text = @"填上服务器地址和管理密钥，就能在手机上管理你的 AltBridge 源服务端：收录仓库、源配置和 IPA 备份。";
     subtitle.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
     subtitle.textColor = UIColor.secondaryLabelColor;
     subtitle.numberOfLines = 0;
@@ -149,7 +149,7 @@
     [hero addSubview:name];
 
     UILabel *caption = [UILabel new];
-    caption.text = @"GitHub Release → AltStore / SideStore 应用源";
+    caption.text = @"源服务端管理端 · GitHub Release → AltStore / SideStore 源";
     caption.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
     caption.textColor = [UIColor.whiteColor colorWithAlphaComponent:0.85];
     caption.numberOfLines = 0;
