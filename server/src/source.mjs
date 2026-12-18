@@ -67,7 +67,7 @@ async function ghJson(url, token) {
 
 // ---------- 图标 ----------
 // 具体解析逻辑在 src/icon.mjs。这里保留两个薄封装，
-// 兼容 worker.js 的旧调用点与「不需要网络」的兜底场景。
+// 兼容 app.mjs 的调用点与「不需要网络」的兜底场景。
 
 /** owner 头像（会发 1 个请求，失败自动回退无请求版本） */
 export async function findIcon(repo, token) {

@@ -8,7 +8,7 @@
 // 合成：把「背景渐变 + 各图层 SVG」拼成一张大 SVG，交给 rsvg-convert 渲染成 PNG。
 //
 // 依赖：rsvg-convert（alpine 里是 apk add librsvg；Docker 镜像已经装了）
-// 只跑在 Node 版；Cloudflare Worker 里没有 child_process，会直接返回 null。
+// 需要 child_process，没有时直接返回 null。
 
 
 // ---------- 颜色 ----------

@@ -1,6 +1,6 @@
-// server/kv.mjs — 用本地文件模拟 Cloudflare KV
+// server/node/kv.mjs — 本地文件键值存储（配置与缓存）
 //
-// Worker 代码里用的接口只有 get / put / delete / list，
+// 业务代码里用的接口只有 get / put / delete / list，
 // 这里实现同样的语义，缓存落在 CACHE_DIR 目录下，一个键一个文件。
 // 键名里的 / : 等字符用 URL 编码，避免目录穿越。
 
@@ -16,7 +16,7 @@ export function createFileKV(dir) {
 
   // 记录每个键的过期时间，放在 {key}.exp 文件里；简单可靠，无需额外依赖
   //
-  // 注意：过期后**不立刻删文件**。worker.js 需要拿过期缓存做
+  // 注意：过期后**不立刻删文件**。app.mjs 需要拿过期缓存做
   // 「先返回旧数据、再后台刷新」（stale-while-revalidate）。
   // 过期文件留到被覆盖/删除，最多占点磁盘。
   const readRaw = (key, { allowExpired = false } = {}) => {
@@ -123,7 +123,7 @@ export function createFileKV(dir) {
       }
     },
 
-    // 只实现 Worker 用到的形状：{ keys: [{ name }] }
+    // 返回形状：{ keys: [{ name }] }
     async list(opts = {}) {
       const limit = opts.limit || 1000;
       const prefix = opts.prefix || '';

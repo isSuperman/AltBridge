@@ -1,6 +1,6 @@
 {
   "name": "altbridge",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "把 GitHub Release 转成 AltStore / SideStore 应用源",
   "type": "module",
   "license": "MIT",

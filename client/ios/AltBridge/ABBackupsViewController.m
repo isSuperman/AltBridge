@@ -126,7 +126,7 @@
     } else if (!self.backupEnabled) {
         empty = [[ABEmptyView alloc] initWithSymbol:@"externaldrive.badge.plus"
             title:@"备份还没打开"
-            message:@"到「服务端」页打开「备份 IPA」，之后源里有更新时服务器会自动把最新版 IPA 存下来，每个应用保留 3 个版本。（仅 Docker / Node 版）"
+            message:@"到「服务端」页打开「备份 IPA」，之后源里有更新时服务器会自动把最新版 IPA 存下来，每个应用保留 3 个版本。"
             actionTitle:nil];
     } else {
         empty = [[ABEmptyView alloc] initWithSymbol:@"externaldrive"

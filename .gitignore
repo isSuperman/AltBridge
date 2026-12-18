@@ -3,9 +3,7 @@ data/
 *.log
 *.tar
 
-# 构建产物（需要时用 build-node.sh / bundle.sh 重新生成）
+# 构建产物（需要时用 build-node.sh 重新生成）
 altbridge.mjs
-worker.bundle.js
-worker.bundle.min.js
 __pycache__/
 *.pyc

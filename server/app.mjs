@@ -10,17 +10,13 @@ import { localizeApps } from './src/localize.mjs';
 import { fetchMirrorList, getMirrorHealth } from './src/mirrors.mjs';
 import { defaultIconPng } from './src/source-icon.mjs';
 import { isAvailable as backupAvailable, backupState, backupIpa, listBackups, backupRoot, removeBackup, removeBackupFile, readBackupFile } from './src/backup.mjs';
-// worker.js — GitHub Release → AltStore/SideStore 源，跑在 Cloudflare Workers
-// 部署后：
-//   https://<worker>.<sub>.workers.dev/                源索引（apps.json）
-//   https://<worker>.<sub>.workers.dev/<owner>/<repo>  只转一个仓库（临时预览）
-//   https://<worker>.<sub>.workers.dev/refresh         强制刷新缓存
-//
-// 环境变量（wrangler.toml 或 dashboard）：
-//   WATCH      逗号分隔的 owner/repo 列表
-//   SOURCE_NAME 可选，源名称
-//   GH_TOKEN   可选，私有仓库 / 避免限额
-// KV（可选，强烈建议）：绑定名 CACHE，缓存 10 分钟
+// app.mjs — GitHub Release → AltStore/SideStore 源（业务主体）
+// 路由：
+//   /                源索引（apps.json）
+//   /<owner>/<repo>  只转一个仓库（临时预览）
+//   /refresh         强制刷新缓存
+//   /admin           网页管理页
+// 配置与缓存存在 DATA_DIR 下的文件存储里（env.CACHE），见 node/kv.mjs。
 
 
 
@@ -49,23 +45,11 @@ function parseRepo(input) {
   return { owner, repo };
 }
 
-// 主源缓存默认 600 秒，运行时可用管理页设置（存在 KV config:ttl），见 getTtl
-// Cloudflare 免费版：单个 Worker 调用最多 50 个子请求。
-//
-// 每个仓库只取**最新一个版本**，实测 5 个子请求：
-//   repos 1 + releases 1 + 读最新 IPA 2 + git tree 1
-// （取 3 个版本要 9 个，没必要——客户端要的是能装的当前版本）
-//
-// 所以：
-//   1) 每个仓库单独缓存，命中时 0 子请求
-//   2) 外部源是别人做好的完整 JSON，1 个请求整包拿，不产生额外开销
-//   3) 50 个预算 ≈ 8 个仓库 + 若干外部源，够用
+// 主源缓存默认 600 秒，运行时可用管理页设置（存在 config:ttl），见 getTtl。
+// 每个仓库单独缓存（命中时不请求 GitHub），只取最新一个版本。
 const PER_REPO_TTL = 3600;
 const NEGATIVE_TTL = 1800; // 失败结果缓存 30 分钟
-const SUBREQ_LIMIT = 50;
-const SUBREQ_RESERVE = 8;   // 给外部源和零散请求留的余量
 const REPO_FIXED_COST = 3;  // repo + releases + tree
-const COST_PER_VERSION = 2; // 每个版本读 IPA 要 2 个请求
 const MAX_VERSIONS = 1;     // 每个仓库只取最新版
 // 缓存结构版本：改了 app 的字段结构（比如 subtitle 规则）就 +1，旧的单仓库缓存自动失效
 const CACHE_SCHEMA = 12;  // 12: 图标获取优化（散装图标/IPA 提取），失效旧头像缓存  // 11: 更新日志里去掉「来源」（只在应用描述里出现一次）
@@ -144,7 +128,7 @@ async function buildOne(repo, env, plain, force, maxVersions = MAX_VERSIONS, pro
     const saveComposedIcon = env.CACHE
       ? async (repoPath, pngBuf) => {
           try {
-            // 不用 Buffer：Cloudflare Worker 里没有。分块 btoa 避免栈溢出
+            // 分块 btoa 避免栈溢出
             const u8 = new Uint8Array(pngBuf);
             let bin = '';
             for (let i = 0; i < u8.length; i += 0x8000) {
@@ -213,7 +197,6 @@ async function buildOne(repo, env, plain, force, maxVersions = MAX_VERSIONS, pro
 // 只对「新版本」做：backupState 认为已经备份过的不再下载。
 // ctx.waitUntil 后台跑，不阻塞源输出；失败了只记日志。
 async function scheduleBackups(env, ctx, apps, opts = {}) {
-  if (!env.SELF_HOSTED) return;            // Worker 没有磁盘
   if (!(await getBackup(env))) return;      // 管理页没开
   if (!backupAvailable(env)) return;        // 没有 DATA_DIR
   const proxy = normalizePrefix(opts.proxy || (await getProxy(env)));
@@ -272,13 +255,8 @@ async function build(repos, env, opts = {}) {
     }
   }
 
-  // 第二轮：现场构建没缓存的仓库。
-  //
-  // 自托管（Docker）模式没有 Cloudflare 的「单次 50 子请求」上限，
-  // 所以不限预算、并发构建，一次把全部仓库拉完。
-  // Cloudflare 模式保持原来的「按预算串行」逻辑，避免超限失败。
-  const selfHosted = env.SELF_HOSTED === true;
-  if (selfHosted) {
+  // 第二轮：现场构建没缓存的仓库（并发 4，一次拉完）。
+  {
     const CONCURRENCY = 4;
     const queue = pending.slice();
     const runners = Array.from({ length: Math.min(CONCURRENCY, queue.length) }, async () => {
@@ -292,20 +270,6 @@ async function build(repos, env, opts = {}) {
       }
     });
     await Promise.all(runners);
-  } else {
-    let budget = SUBREQ_LIMIT - SUBREQ_RESERVE;
-    budget -= feedListUncached(feedResults);
-    budget = Math.max(budget, 0);
-    for (const [repo, i] of pending) {
-      const need = REPO_FIXED_COST + MAX_VERSIONS * COST_PER_VERSION;
-      if (budget < need) {
-        results[i] = { deferred: true };
-        continue;
-      }
-      const r = await buildOne(repo, env, plain, force, MAX_VERSIONS, proxy);
-      budget -= (r && r.cost) || need;
-      results[i] = r;
-    }
   }
 
   const apps = [];
@@ -319,9 +283,6 @@ async function build(repos, env, opts = {}) {
       apps.push(app);
     } else if (r.cached) {
       // 负缓存命中（之前确认过没有 ipa）：不再重复报错，保持源描述干净
-    } else if (r.deferred) {
-      // 预算用完被推迟：不算错误，下次请求会补上
-      // （放在这里而不是 errors，避免源描述里出现误导性的「暂不可用」）
     } else if (r.error) {
       errors.push({ repo: repos[i], error: r.error });
     }
@@ -368,8 +329,7 @@ async function build(repos, env, opts = {}) {
   }
 
   const allErrors = [...errors, ...feedErrors.map((f) => ({ repo: f.feed, error: f.error }))];
-  // 有仓库因为预算被推迟时，这份结果不完整，标出来让调用方别缓存
-  const incomplete = results.some((r) => r && r.deferred);
+  const incomplete = false;
 
   // 备份：主源构建完成后在后台把「有更新」的 IPA 落盘（仅 Node 版）
   if (opts.ctx) {
@@ -449,14 +409,14 @@ export default {
         return new Response(JSON.stringify({ error: '需要 ADMIN_KEY' }), { status: 403, headers: cors });
       }
       let items = [];
-      if (env.SELF_HOSTED) {
+      {
         try { items = listBackups(env); } catch (e) { console.warn('[备份] 列表失败:', String((e && e.message) || e)); }
       }
       // 每个备份补上「来源」（从主源缓存里按 bundleId 找 sourceURL），
       // 管理页删除仓库/外部源时要靠它判断该删哪些备份
       const srcMap = await appSourceMap(env);
       for (const it of items) it.sourceURL = srcMap[it.bundleIdentifier] || '';
-      return new Response(JSON.stringify({ enabled: await getBackup(env), root: env.SELF_HOSTED ? backupRoot(env) : '', items }, null, 2), { headers: cors });
+      return new Response(JSON.stringify({ enabled: await getBackup(env), root: backupRoot(env), items }, null, 2), { headers: cors });
     }
 
     // ---------- 下载单个备份文件：GET /backup-file?bundle=<bundleId>&file=<file>.ipa ----------
@@ -473,7 +433,6 @@ export default {
       if (!bundle || !file || file.includes('/') || file.includes('\\') || file.startsWith('.')) {
         return new Response(JSON.stringify({ error: '参数不对' }), { status: 400, headers: cors });
       }
-      if (!env.SELF_HOSTED) return new Response('Not Found', { status: 404 });
       const data = readBackupFile(env, bundle, file);
       if (!data) return new Response('Not Found', { status: 404 });
       return new Response(data, {
@@ -499,7 +458,7 @@ export default {
       const bundle = String(body.bundle || '');
       const file = String(body.file || '');
       let result = { removed: false };
-      if (env.SELF_HOSTED && bundle && file) {
+      if (bundle && file) {
         result = removeBackupFile(env, bundle, file);
         if (result.removed) console.log(`[备份] 删除 ${bundle}/${file}`);
       }
@@ -518,7 +477,7 @@ export default {
       try { body = await request.json(); } catch {}
       const bundles = Array.isArray(body.bundles) ? body.bundles.map((x) => String(x)).filter(Boolean) : [];
       const results = [];
-      if (env.SELF_HOSTED) {
+      {
         for (const b of bundles) {
           const r = removeBackup(env, b);
           results.push({ bundleIdentifier: b, ...r });
@@ -771,7 +730,7 @@ export default {
           backupChanged = !!body.backup !== wasOn;
           backupOn = await setBackup(env, body.backup);
           // 刚打开：把现有源里的 App 补备份一遍（后台跑，不等）
-          if (backupChanged && backupOn && env.SELF_HOSTED) {
+          if (backupChanged && backupOn) {
             const sweep = rebuildOnce('backup:sweep', async () => {
               try {
                 const raw = await env.CACHE.get(`src:main:${prerelease ? '1' : ''}`, null, { allowExpired: true });
@@ -952,8 +911,8 @@ export default {
         proxyInSource,
         localize,
         llm: await getLlmStatus(env),
-        backupAvailable: env.SELF_HOSTED === true,   // 前端据此显示「仅 Docker 版可用」
-        backupRoot: env.SELF_HOSTED ? backupRoot(env || {}) : '',
+        backupAvailable: true,
+        backupRoot: backupRoot(env || {}),
         // 管理页自身的版本（内容哈希）：前端据此发现「服务端更新了，该刷新页面」
         version: ADMIN_VERSION,
         // 主源缓存状态：给管理页显示「源是否新鲜」（/config 用 GET 时顺便算）

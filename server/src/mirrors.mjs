@@ -4,7 +4,7 @@
 //   https://git.hiwiki.org/data/mirror-speeds.json     镜像列表 + 它那边的测速结果
 //   https://git.hiwiki.org/data/mirror-lifecycle.json  上下架状态（offlineSince / retired）
 //
-// 注意：直接 curl（默认 UA）会拿到 Cloudflare 给的加密响应体 —— 必须带
+// 注意：直接 curl（默认 UA）会拿到镜像站反爬给的加密响应体 —— 必须带
 // 像浏览器的 UA + Referer 才能拿到明文 JSON（实测）。
 //
 // 这个模块做三件事：

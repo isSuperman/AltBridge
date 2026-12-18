@@ -14,11 +14,9 @@
 //       <version>-<build>.ipa
 //       _meta.json        { bundleIdentifier, name, files: [{file, version, buildVersion, size, savedAt}] }
 //
-// Cloudflare Worker 版：没有文件系统，文件被 stubs/empty-fs.mjs 打桩成抛错 →
 //   isAvailable() 返回 false，调用方直接跳过（不会报错）。
 
-// 注意：这里不能用顶层 import 'node:fs' —— Worker 打包（platform=neutral）解析不了。
-// 用 createRequire 动态拿：Node 版正常，Worker 版 require 抛错 → 下面全部降级为「不可用」。
+// 用 createRequire 动态拿 node:fs，拿不到时下面全部降级为「不可用」。
 let fs = null;
 let path = null;
 let crypto = null;
@@ -28,7 +26,7 @@ try {
   path = req('node:path');
   crypto = req('node:crypto');
 } catch {
-  // Cloudflare Worker：没有文件系统，备份功能整体不可用
+  // 没有文件系统时备份功能整体不可用
 }
 
 const BACKUP_DIR_NAME = 'ipa-backups';
@@ -51,7 +49,7 @@ function fsUsable() {
   }
 }
 
-/** 当前运行环境有没有本地磁盘可写（Worker 没有） */
+/** 当前运行环境有没有本地磁盘可写 */
 export function isAvailable(env) {
   if (!env || !env.DATA_DIR) return false;
   return fsUsable();

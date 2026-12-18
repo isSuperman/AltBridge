@@ -16,15 +16,12 @@ COPY server/package.json ./
 RUN npm install --no-audit --no-fund \
  && npm install --no-save --no-audit --no-fund esbuild
 
-COPY server/worker.js server/admin.html server/gen-admin.mjs ./
+COPY server/app.mjs server/admin.html server/gen-admin.mjs ./
 COPY server/src ./src
-COPY server/stubs ./stubs
 COPY server/node ./node
 COPY server/scripts ./scripts
 
 # 用 build-node.sh 打单文件，构建参数只在一处定义。
-# 注意 Node 构建不能用 --alias:node:fs=./stubs/empty-fs.mjs，
-# 那个是给 Cloudflare Worker 用的（Worker 没有 fs），Node 侧需要真实 fs。
 RUN ESBUILD=$PWD/node_modules/.bin/esbuild ./scripts/build-node.sh
 
 # ---------- 运行阶段 ----------

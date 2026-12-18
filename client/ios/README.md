@@ -81,5 +81,5 @@ AltBridge/
   ABTheme / ABComponents     视觉规范与复用单元格
 ```
 
-接口与服务端 `worker.js` 对齐：配置走 `GET/POST /config` 整体提交（和网页管理页相同），
+接口与服务端 `app.mjs` 对齐：配置走 `GET/POST /config` 整体提交（和网页管理页相同），
 源走 `GET /` 与 `GET /refresh`，备份走 `/backups` 系列，镜像走 `/mirrors` 与 `/proxy-test`。

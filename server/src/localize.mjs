@@ -10,7 +10,7 @@
 //   - 翻译失败不抛错：返回原文，源照常输出
 //   - 只翻到「够用」：单段太长的截断（MAX_CHARS）
 //
-// 这个模块不依赖 Node 专属 API，Cloudflare Worker 版也能用（走 fetch）。
+// 这个模块只走 fetch。
 
 const CACHE_PREFIX = 'localize:';
 const CACHE_TTL = 30 * 24 * 60 * 60;   // 30 天
@@ -125,7 +125,7 @@ export async function translateText(text, llm, opts = {}) {
 
 // ---------- 带 KV 缓存的本地化 ----------
 
-// 简易 sha256（hex）：用 WebCrypto 的 subtle 在 Worker/Node 都有；纯 JS 实现也可
+// 简易 sha256（hex）：用 WebCrypto 的 subtle；纯 JS 实现也可
 async function sha256Hex(s) {
   try {
     const buf = new TextEncoder().encode(s);

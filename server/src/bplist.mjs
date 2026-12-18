@@ -5,12 +5,12 @@ import { Buf } from "./buffer.mjs";
 import { parseXmlPlist } from "./xmlplist.mjs";
 
 // bplist-parser 内部直接调用全局 Buffer（toString('latin1')、readDoubleBE 等），
-// Workers 里没有；这里在解析前补一个精简实现。
+// 解析前补一个精简实现。
 function ensureBuffer() {
   if (typeof globalThis.Buffer === "undefined") globalThis.Buffer = Buf;
 }
 
-// Workers 里没有 Buffer，统一成 Uint8Array
+// 统一成 Uint8Array
 function toU8(data) {
   if (data instanceof Uint8Array) return data;
   if (data && data.buffer) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);

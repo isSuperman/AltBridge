@@ -12,7 +12,7 @@
 
 Xcode 打包时会把图标转成 **CgBI**（Apple 私有 PNG：BGRA 通道序 + 预乘 alpha + 裸
 deflate）。系统解码器不认，还原要解压 → 改像素 → 重压缩，实测 **70~170ms CPU**。
-免费版 Worker 单次只有 **10ms**，在线做必然报 1102。
+在线做 CPU 太重。
 
 实测对比：
 
@@ -84,7 +84,7 @@ GET  /backups                                  已备份的 IPA 列表（需 X-A
 旧的 `/?ui` 页面已移除，`/?ui` 现在等同于主源。
 
 
-## IPA 备份（Docker / Node 版）
+## IPA 备份
 
 管理页「源设置 → 备份 IPA」打开后，每次有更新（bundleIdentifier + version + buildVersion
 之前没备份过）会在**后台**把最新版 IPA 下载到：
@@ -101,7 +101,7 @@ GET  /backups                                  已备份的 IPA 列表（需 X-A
   → 删除超出 3 个的旧文件。全部通过 `ctx.waitUntil` 在后台跑，**不阻塞源输出**。
 - **失败不影响业务**：下载超时（5 分钟）、磁盘满、权限错都只 `console.warn`，源照常输出。
 - **镜像**：备份走管理页配的 GitHub 镜像（失败自动回退直连）。
-- **Cloudflare Worker 版**：没有本地磁盘 → `isAvailable()` 返回 false，开关显示「仅 Docker 版可用」，后端跳过。
+- 没有本地磁盘时 `isAvailable()` 返回 false，开关禁用，后端跳过。
 - 打开开关时如果主源缓存里已有 App，会立刻补备份一遍（不需要等下一次更新）。
 - 接口：`GET /backups`（需 `X-Admin-Key`）返回 `{enabled, root, items:[{bundleIdentifier,name,versions,size,updatedAt}]}`。
 - 管理页「备份」列表里每个 App 可展开看所有历史版本，每个版本可 **下载**
@@ -173,11 +173,11 @@ Release 正文是作者随手写的 Markdown，AltStore / SideStore 里经常显
 模块：`server/src/localize.mjs`；`build()` 在合并外部源后调用 `localizeApps(apps, …)`。
 开关是 `config:localize`（默认关），开关变化会触发一次源重建。
 
-## 镜像列表 + 自动选择最快的镜像（Docker 版）
+## 镜像列表 + 自动选择最快的镜像
 
 数据来自 [git.hiwiki.org 的「选择镜像源」](https://git.hiwiki.org/zh-CN/mirrors) 的公开数据：
 `/data/mirror-speeds.json`（镜像清单 + 上游测速）和 `/data/mirror-lifecycle.json`（下线状态）。
-注意：**必须带浏览器 UA + Referer**，否则 Cloudflare 返回加密的响应体（实测直接 curl 拿到的是乱码）。
+注意：**必须带浏览器 UA + Referer**，否则镜像站反爬会返回加密的响应体（实测直接 curl 拿到的是乱码）。
 
 - **抓列表**：每 12 小时最多一次（2 个请求），存 KV `mirrors:list`；失败保留旧列表。
 - **轮换测速**：后台每 10 分钟测 `PROBE_BATCH=3` 个「最久没测」的镜像
@@ -257,7 +257,7 @@ altstoreio/AltStore            → 仓库
 git@github.com:foo/bar.git     → 仓库
 a/b, c/d                       → 一行多个仓库
 https://raw.githubusercontent.com/xxx/main/source.json  → 外部源
-https://someone.workers.dev/   → 外部源（非 GitHub 的 http 地址）
+https://example.com/apps.json   → 外部源（非 GitHub 的 http 地址）
 ```
 
 **识别规则**（`server/src/parse.mjs`）：
@@ -291,80 +291,21 @@ POST /config  body={"text": "混合文本", "replace": false}
 
 ## 踩过的坑
 
-### 坑 1：50 个子请求上限
-免费版 Worker 单次最多 50 个 subrequest。每个仓库单独缓存
-（KV 键 `repo:<owner/repo>:<md|plain>:<prerelease>`，TTL 1 小时），
-第一轮只读缓存（不花预算），第二轮串行构建未命中的。
-
-### 坑 2：bundle 被打回 worker.js
-`worker.js` 只应含 Worker 主体，顶部两行 import 必须在。
-不要把 `worker.bundle.js` 覆盖回 `worker.js`（会 `Identifier already declared`）。
-
-### 坑 3：bplist-parser 依赖 Node Buffer
-Workers 没有 `Buffer`。库内部直接用 `toString('latin1')`、`readUInt8`、`readDoubleBE`、
+### 坑 1：bplist-parser 依赖 Node Buffer
+库内部直接用 `toString('latin1')`、`readUInt8`、`readDoubleBE`、
 `readFloatBE`、`readUInt64BE`，所以 `server/src/buffer.mjs` 提供精简 `Buf extends Uint8Array`，
 解析前挂到 `globalThis.Buffer`。**报错特征：`xxx is not a function`** 就是少方法了。
-另外它 `import fs from "node:fs"`，用 `--alias:node:fs=./server/stubs/empty-fs.mjs` 打桩。
 
-### 坑 4：本地调试要看到真实异常
+### 坑 2：本地调试要看到真实异常
 `buildApp` 里读 Info.plist 的 `catch` 会吞错，只表现为「没有 .ipa」，
 排查时临时改成 `throw` 才能看到真正原因。
 
-### 坑 5：改完一定要清 `src:` 缓存
-Worker 部署后，KV 里旧的 `src:` 源缓存仍会返回**旧结果**（包括空的 iconURL），
-容易误判成「没生效」。部署后跑一遍 `/refresh`，或手动删 `src:` 前缀的键。
+### 坑 3：改完一定要清 `src:` 缓存
+更新服务端后，存储里旧的 `src:` 源缓存仍会返回**旧结果**（包括空的 iconURL），
+容易误判成「没生效」。更新后跑一遍 `/refresh`，或手动删 `src:` 前缀的键。
 
-### 坑 6：altstoreio/AltStore 的图标会选错
+### 坑 4：altstoreio/AltStore 的图标会选错
 `marketplace` 分支里 10 个 `AppIcon.appiconset` 全是 AltServer 的。
 曾用「扣 1000 分」的软排除，结果 294KB 的 AltServer 图标 +294 分后仍是 -706，
 没到阈值被选中。**现在改成硬过滤：排除目录的候选直接不进候选集。**
 
-## 部署
-
-需要先在 Cloudflare 建一个 KV 命名空间，然后在 `wrangler.toml` 里绑定好：
-
-```toml
-name = "gh-source"
-main = "worker.bundle.js"
-compatibility_date = "2026-01-01"
-
-[[kv_namespaces]]
-binding = "CACHE"
-id = "<你的 KV 命名空间 ID>"
-```
-
-需要的环境变量 / secret：
-
-| 名称 | 类型 | 说明 |
-|---|---|---|
-| `ADMIN_KEY` | secret | 管理页登录密码，随便生成一串 |
-| `GH_TOKEN` | secret | GitHub 只读 token，用来避开 60 次/小时的匿名限额 |
-| `SOURCE_NAME` | text | 源名称，默认 `My Apps` |
-| `WATCH` | text | 初始仓库列表（可选，运行时由管理页覆盖） |
-
-```bash
-wrangler secret put ADMIN_KEY
-wrangler secret put GH_TOKEN
-wrangler deploy
-```
-
-没有 `wrangler` 也可以用 Cloudflare API 直接上传：
-
-```
-PUT /accounts/<account_id>/workers/scripts/gh-source
-  FormData: metadata(JSON) + worker.js(bundle)
-```
-
-> 上传时注意保留已有的 secret 绑定（用 `inherit`），否则会把 `ADMIN_KEY`/`GH_TOKEN` 冲掉。
-
-## Cloudflare Worker（⏸️ 已搁置）
-
-> 保留作存档。Cloudflare 免费的 50 子请求上限 / 每日 KV 额度会限制功能，
-> 主线已换成 Docker 自托管。
-
-```bash
-server/scripts/bundle.sh     # → server/worker.bundle.js
-```
-
-绑定：KV 变量名 `CACHE`；环境变量 `ADMIN_KEY`、`GH_TOKEN`、`SOURCE_NAME`、`WATCH`。
-上传后访问 `/` 是源，`/admin` 是管理页。

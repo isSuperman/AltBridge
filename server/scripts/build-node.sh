@@ -4,9 +4,6 @@
 # 用法：server/scripts/build-node.sh（任意目录可跑）
 # 产物：altbridge.mjs（约 90KB，依赖已全部内联，只有这一个文件）
 #
-# 与 bundle.sh 的区别：
-#   bundle.sh    → Cloudflare Worker，platform=neutral，fs 打桩
-#   build-node.sh → Node/Docker，platform=node，使用真实 fs
 set -e
 cd "$(dirname "$0")/.."
 

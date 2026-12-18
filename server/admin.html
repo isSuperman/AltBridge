@@ -624,7 +624,7 @@ input,textarea{border-radius:12px;background:color-mix(in srgb,var(--card) 70%,t
       <label class="switch" style="padding:0" for="backupInput">
         <input id="backupInput" type="checkbox">
         <span class="sw-text">
-          <span class="sw-title">备份 IPA 到本地 <span class="chip" style="margin-left:4px">仅 Docker 版</span></span>
+          <span class="sw-title">备份 IPA 到本地</span>
           <span class="sw-desc">有更新时后台把最新版 IPA 存到 <code>数据目录/ipa-backups/&lt;bundleId&gt;/</code>，每个 App 保留最新 <b>3</b> 个版本。下载失败只记日志，不影响源。</span>
         </span>
       </label>
@@ -1564,7 +1564,7 @@ function renderBackup() {
   $('backupInput').checked = !!state.backup;
   $('backupInput').disabled = !state.backupAvailable;
   if (!state.backupAvailable) {
-    msg($('backupMsg'), '当前是 Cloudflare Worker 版（没有本地磁盘），仅 Docker 版可用', 'err');
+    msg($('backupMsg'), '当前环境没有可写磁盘，备份不可用', 'err');
   } else {
     msg($('backupMsg'), state.backup
       ? '已开启：有更新时后台自动备份，每个 App 保留最新 3 个版本'

@@ -1,6 +1,6 @@
-// server/node-server.mjs — 把 Cloudflare Worker 跑在 Node 上
+// server/node/node-server.mjs — Node 入口（Docker 运行的就是它打包后的单文件）
 //
-// Worker 的入口签名是 export default { fetch(request, env, ctx) }，
+// 业务主体 app.mjs 的入口签名是 export default { fetch(request, env, ctx) }，
 // 这里用 Node 内置 http 构造出等价的 Request/Response：
 //   - 请求体流式透传
 //   - 响应支持流式、重定向、自定义头
@@ -23,7 +23,7 @@ import { createFileKV } from './kv.mjs';
 import { fetchMirrorList, getMirrorHealth, probeMirror, pickProbeBatch, bestMirror, decideAutoSwitch, MIRROR_HEALTH_KEY, PROBE_BATCH, LIST_TTL_MS } from '../src/mirrors.mjs';
 import { normalizePrefix } from '../src/proxy.mjs';
 import { getProxy, setProxy, getAutoProxy } from '../src/watch.mjs';
-import worker from './worker-entry.mjs';
+import app from '../app.mjs';
 
 const PORT = Number(process.env.PORT) || 8080;
 const DATA_DIR = path.resolve(process.env.DATA_DIR || './data');
@@ -55,9 +55,6 @@ const env = {
   CACHE,
   // 本地磁盘路径：IPA 备份写在 DATA_DIR/ipa-backups/（见 src/backup.mjs）
   DATA_DIR,
-  // 运行环境标记：Node/Docker 版没有 Cloudflare 的 50 子请求上限，
-  // worker.js 据此启用「不限预算 + 并发构建」，不再出现 deferred / PARTIAL
-  SELF_HOSTED: true,
 };
 
 // ---------- 后台任务（对应 ctx.waitUntil） ----------
@@ -130,7 +127,7 @@ const server = http.createServer(async (req, res) => {
   const host = req.headers.host || `127.0.0.1:${PORT}`;
   try {
     const request = toWebRequest(req, host);
-    const webRes = await worker.fetch(request, env, ctx);
+    const webRes = await app.fetch(request, env, ctx);
     await sendWebResponse(webRes, res);
   } catch (e) {
     console.error('[error]', e?.stack || e);
@@ -174,7 +171,7 @@ server.listen(PORT, '0.0.0.0', () => {
 // 这里在后台按 TTL 的节奏主动刷一遍，让缓存始终是热的。
 //
 // 只预热**主源**（客户端实际会请求的那个），不预热单仓库预览。
-// 注意：这只在 Node/Docker 版有效（Cloudflare 的 Worker 没有常驻进程）。
+// 常驻进程定时预热缓存。
 // 检查间隔：每 30 秒看一下缓存是不是该刷了（真正的刷新节奏由管理页的 TTL 决定）
 const PREFETCH_CHECK_MS = 30 * 1000;
 // 提前量：缓存还剩不到这么多秒就刷，避免刚好卡在过期那一瞬间
@@ -185,14 +182,13 @@ let prefetching = false;
 
 // 从 KV 里读主源的过期时间，判断要不要预热
 async function mainCacheNeedsRefresh() {
-  // 和 worker.js 里的读取侧保持一致：key = src:main:<预发布标志>
+  // 和 app.mjs 里的读取侧保持一致：key = src:main:<预发布标志>
   let pre = '';
   try {
     const v = await CACHE.get('config:prerelease');
     if (v !== null) pre = v === '1' ? '1' : '';
   } catch {}
   const key = `src:main:${pre}`;
-  // 没有 isExpired（比如 Cloudflare KV）就跳过
   if (typeof CACHE.isExpired !== 'function') return { need: true, key };
   try {
     const expired = CACHE.isExpired(key);
@@ -213,7 +209,7 @@ async function prefetchMain() {
     if (!check.need) return; // 缓存还新鲜，什么都不做
     // 用 /refresh：它会绕过缓存直接重建并写回（走 / 的话只会拿到 STALE）
     const req = new Request(`http://127.0.0.1:${PORT}/refresh`, { headers: { 'user-agent': 'altbridge-prefetch' } });
-    const res = await worker.fetch(req, env, ctx);
+    const res = await app.fetch(req, env, ctx);
     const cacheState = res.headers.get('x-source-cache') || '';
     const bodyText = await res.text(); // 消费掉 body，避免泄漏
     console.log(`[预热] ${new Date().toISOString().slice(11, 19)} ${res.status} ${cacheState} ${Date.now() - t0}ms`);
@@ -257,7 +253,7 @@ function startSweep() {
 //   2. 轮换测速：每 10 分钟测 3 个「最久没测」的镜像（每 3 分钟 1 个 Range 请求）
 //   3. 自动模式：每轮测完，如果开着 autoProxy，选出 ms 最低的镜像，必要时切换 config:proxy
 //
-// 只在 Node/Docker 版跑（Cloudflare Worker 没有常驻进程）。
+// 定时任务：预热 + 自动选镜像。
 const MIRROR_TICK_MS = 10 * 60 * 1000;   // 每 10 分钟一次 tick
 const MIRROR_START_DELAY_MS = 45 * 1000; // 启动后等一会儿再开始（别和预热抢）
 let mirrorTicking = false;

@@ -7,7 +7,7 @@
 //   1. https://github.com/huami1314/Facet
 //   SideStore/SideStore
 //   https://raw.githubusercontent.com/ios151/One-releases/main/altsource.json
-//   https://someone.workers.dev/           ← 别人的源地址，也当外部源
+//   https://example.com/apps.json           ← 别人的源地址，也当外部源
 //
 // 判定规则（按顺序）：
 //   1. 空行 / # 开头 → 跳过

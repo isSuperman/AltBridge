@@ -1,4 +1,4 @@
-// Workers 里没有 Node 的 Buffer。bplist-parser 用到了这些 Buffer API：
+// bplist-parser 用到了这些 Buffer API，这里提供精简实现：
 //   buffer.subarray()          —— Uint8Array 原生就有
 //   buffer.toString('latin1')  —— 头部 'bplist0' 校验
 //   buffer.toString('utf8'|'ucs2')

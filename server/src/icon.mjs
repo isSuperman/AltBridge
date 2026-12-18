@@ -3,7 +3,7 @@
 // 只看仓库源码里的 AppIcon.appiconset/*.png，直接引用 raw.githubusercontent.com。
 // 为什么不用 IPA 里的图：Xcode 打包时会把图标转成 CgBI（Apple 私有 PNG：
 // BGRA + 预乘 alpha + 裸 deflate），系统解码器不认，还原需要解压+改像素+重压，
-// 实测 70~170ms CPU，而免费版 Worker 单次只有 10ms，在线做必然报 1102。
+// 实测 70~170ms CPU，在线做太重。
 // 仓库源码里那份是标准 PNG，可以直接给客户端引用，不用下载、不用转存。
 
 import { proxify, fetchGithub } from './proxy.mjs';
@@ -90,7 +90,7 @@ export function pickTreeIcon(tree, appName) {
   return scored[0] ? scored[0].t : null;
 }
 
-/** 拼成可直接引用的 raw 地址（客户端自己去取，Worker 不下载） */
+/** 拼成可直接引用的 raw 地址（客户端自己去取，服务端不下载） */
 export function rawIconURL(repo, branch, filePath) {
   if (!repo || !branch || !filePath) return null;
   const safePath = String(filePath).split('/').map(encodeURIComponent).join('/');

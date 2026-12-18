@@ -115,14 +115,13 @@ docker run -d --name altbridge \
 
 ```
 AltBridge/
-  server/              服务端（业务代码一份，Docker / Worker 两种部署共用）
-    worker.js          业务主体（路由 / 缓存 / config 接口）
+  server/              服务端（Docker 自托管，纯 Node）
+    app.mjs            业务主体（路由 / 缓存 / config 接口）
     admin.html         管理页（构建时打包进 src/admin.mjs）
     src/               source / ipa / icon / mirrors / proxy / watch / version 等业务模块
-    node/              Node 适配层：node-server.mjs（Docker 入口）、kv.mjs、worker-entry.mjs
-    stubs/             Worker 构建用的 node:fs / child_process 打桩
-    scripts/           bundle.sh（Worker 单文件）、build-node.sh（Node 单文件）
-    package.json / wrangler.toml / gen-admin.mjs
+    node/              Node 入口：node-server.mjs（Docker 入口）、kv.mjs（文件键值存储）
+    scripts/           build-node.sh（打成单文件 altbridge.mjs）
+    package.json / gen-admin.mjs
   client/
     ios/               iOS 客户端（原生 UIKit）
   docker/              Dockerfile、docker-compose.yml、export-image.sh、start.sh

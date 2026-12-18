@@ -42,7 +42,7 @@ const PRERELEASE_KEY = 'config:prerelease';
 // GitHub token（明文存在 DATA_DIR 下的 KV 文件里）
 // 注意：这个值永远不返回给前端，管理页只看得到「已设置 / 未设置」
 const TOKEN_KEY = 'config:token';
-// 是否备份 IPA（'1' = 开）。只有 Docker/Node 版有本地磁盘，Worker 版忽略
+// 是否备份 IPA（'1' = 开）。需要本地磁盘
 const BACKUP_KEY = 'config:backup';
 // 自动选择最快的镜像（'1' = 开）。开着时定时测速会按结果切换 config:proxy
 const AUTO_PROXY_KEY = 'config:autoProxy';
