@@ -370,20 +370,20 @@ input,textarea{border-radius:12px;background:color-mix(in srgb,var(--card) 70%,t
 .section-title svg{width:18px;height:18px;color:var(--accent)}
 .chip{padding:5px 11px;font-size:12.5px;background:color-mix(in srgb,var(--card) 65%,transparent)}
 /* 仪表盘 */
-.dash{position:relative;overflow:hidden;border-radius:24px;padding:22px;margin:12px 0 16px;color:#fff;
+.dash{position:relative;overflow:hidden;border-radius:20px;padding:14px 16px;margin:12px 0 14px;color:#fff;
   background:linear-gradient(125deg,#4a46c8 0%,#1f6feb 52%,#00a9e0 115%);
   box-shadow:0 24px 50px -20px rgba(31,80,220,.65)}
 .dash::after{content:'';position:absolute;inset:0;pointer-events:none;
   background:radial-gradient(420px 200px at 92% -40px,rgba(255,255,255,.35),transparent 65%)}
 .dash-main{display:flex;align-items:center;gap:14px;position:relative;z-index:1}
-.dash-icon{width:56px;height:56px;border-radius:15px;box-shadow:0 10px 24px -8px rgba(0,0,0,.45)}
+.dash-icon{width:42px;height:42px;border-radius:11px;box-shadow:0 10px 24px -8px rgba(0,0,0,.45)}
 .dash-text{flex:1;min-width:0}
-.dash-title{font-size:21px;font-weight:750;letter-spacing:-.2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dash-title{font-size:17px;font-weight:750;letter-spacing:-.2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dash-sub{font-size:12.5px;opacity:.85;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dash .dot{width:10px;height:10px;border-radius:50%;background:#4ade80;flex:0 0 auto;
+.dash .dot{display:inline-block;vertical-align:2px;margin-left:4px;width:8px;height:8px;border-radius:50%;background:#4ade80;flex:0 0 auto;
   box-shadow:0 0 0 4px rgba(74,222,128,.3)}
 .dash.warn .dot{background:#fbbf24;box-shadow:0 0 0 4px rgba(251,191,36,.3)}
-.dash-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:16px;position:relative;z-index:1}
+.dash-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;font-size:12.5px;opacity:.92;position:relative;z-index:1}position:relative;z-index:1}
 .dash .chip{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.22);color:#fff}
 .dash .chip b{color:#fff}
 .dash .chip.good,.dash .chip.warn{color:#fff}
@@ -392,7 +392,7 @@ input,textarea{border-radius:12px;background:color-mix(in srgb,var(--card) 70%,t
 .dash-url{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
   background:rgba(0,0,0,.18);border-color:rgba(255,255,255,.18);color:#eaf2ff;
   padding:9px 12px;border-radius:11px;font-size:12.5px}
-.dash-copy{background:rgba(255,255,255,.92);color:#1859c9;box-shadow:none;padding:9px 16px}
+.dash-copy{background:rgba(255,255,255,.92);color:#1859c9;box-shadow:none;padding:7px 13px;font-size:13px;flex:0 0 auto}
 .dash-copy:hover:not(:disabled){background:#fff;filter:none}
 /* 登录 */
 .login-logo{width:64px;height:64px;border-radius:17px;display:block;margin-bottom:16px;
@@ -403,8 +403,8 @@ input,textarea{border-radius:12px;background:color-mix(in srgb,var(--card) 70%,t
 .toast{border-radius:14px;backdrop-filter:blur(12px)}
 @media (max-width:560px){
   .wrap{padding:0 14px}
-  .dash{padding:18px;border-radius:20px}
-  .dash-title{font-size:18px}
+  .dash{padding:12px 14px;border-radius:18px}
+  .dash-title{font-size:16px}
   header.top .wrap{margin-top:10px;padding:10px 12px;border-radius:18px}
 }
 </style>
@@ -2037,22 +2037,13 @@ function renderSummary() {
   if (!t.set) warns.push('未填 GitHub Token');
   if (feeds && !repos) warns.push('只有外部源');
 
-  const bits = [];
-  bits.push(`<span class="chip good"><b>${total}</b> 个 App</span>`);
-  bits.push(`<span class="chip"><b>${repos}</b> 仓库${feeds ? ` + ${feeds} 外部源` : ''}</span>`);
-  if (state.name) bits.push(`<span class="chip">名称：<b>${escapeHtml(state.name)}</b></span>`);
-  // 缓存新鲜度：fresh/expired/missing
+  const bits = [`${total} 个 App`, `${repos} 仓库${feeds ? ` + ${feeds} 外部源` : ''}`];
   const c = state.cache || {};
-  if (c.state === 'fresh') {
-    const age = c.ageSeconds != null ? fmtAge(c.ageSeconds) : '';
-    bits.push(`<span class="chip good">缓存新鲜${age ? ' · ' + age + '前构建' : ''}</span>`);
-  } else if (c.state === 'expired') {
-    bits.push(`<span class="chip warn">缓存已过期，正在后台重建…</span>`);
-  } else if (c.state === 'missing') {
-    bits.push(`<span class="chip warn">还没有缓存</span>`);
-  }
-  if (state.serverVersion) bits.push(`<span class="chip">服务端 v${escapeHtml(state.serverVersion)}${state.buildTime ? ' · 构建于 ' + escapeHtml(new Date(state.buildTime).toLocaleString('zh-CN', { hour12: false })) : ''}</span>`);
-  bits.push(`<span class="chip">${state.proxy ? '镜像：' + escapeHtml(state.proxy) + (state.proxyInSource ? '（主源也用）' : '') : '直连'}</span>`);
+  if (c.state === 'fresh') bits.push(`缓存新鲜${c.ageSeconds != null ? ' · ' + fmtAge(c.ageSeconds) + '前构建' : ''}`);
+  else if (c.state === 'expired') bits.push('缓存已过期，重建中…');
+  else if (c.state === 'missing') bits.push('还没有缓存');
+  bits.push(state.proxy ? '镜像 ' + state.proxy.replace(/^https?:\/\//, '').replace(/\/$/, '') + (state.proxyInSource ? '（主源也用）' : '') : '直连');
+  if (state.serverVersion) bits.push(`服务端 v${state.serverVersion}${state.buildTime ? ' · ' + new Date(state.buildTime).toLocaleDateString('zh-CN') + ' 构建' : ''}`);
 
   const cls = warns.length ? 'warn' : 'ok';
   el.className = 'dash ' + cls;
@@ -2060,18 +2051,14 @@ function renderSummary() {
     `<div class="dash-main">
        <img class="dash-icon" src="/icon.png" alt="">
        <div class="dash-text">
-         <div class="dash-title">${escapeHtml(state.name || 'AltBridge 源')}</div>
-         <div class="dash-sub">GitHub Release → AltStore / SideStore 源 · ${location.host}</div>
+         <div class="dash-title">${escapeHtml(state.name || 'AltBridge 源')} <span class="dot" title="服务状态"></span></div>
+         <div class="dash-sub">${location.host} · GitHub Release → AltStore / SideStore 源</div>
        </div>
-       <span class="dot" title="服务状态"></span>
-     </div>
-     <div class="dash-row"><span class="metrics">${bits.join('')}</span>` +
-    (warns.length ? `<span class="dash-warn">！${warns.join('；')}</span>` : '') +
-    `</div>
-     <div class="dash-actions">
-       <code class="dash-url">${location.origin}/</code>
        <button class="dash-copy" onclick="navigator.clipboard.writeText(location.origin+'/').then(()=>toast('源地址已复制','ok'))">复制源地址</button>
-     </div>`;
+     </div>
+     <div class="dash-row">${bits.map(escapeHtml).join('　·　')}` +
+    (warns.length ? `<span class="dash-warn">！${warns.join('；')}</span>` : '') +
+    `</div>`;
 
   // 分组标题上的计数
   const cr = $('cntRepos');
