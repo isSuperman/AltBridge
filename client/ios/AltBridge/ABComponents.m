@@ -372,3 +372,61 @@
     [vc presentViewController:sheet animated:YES completion:nil];
 }
 @end
+
+@implementation ABIPAShare
+
++ (void)shareFrom:(UIViewController *)vc url:(NSString *)url name:(NSString *)name {
+    NSURL *u = [NSURL URLWithString:url];
+    if (!u) return;
+    NSString *fileName = name.length > 0 ? name : u.lastPathComponent;
+    if (![fileName.lowercaseString hasSuffix:@".ipa"]) fileName = [fileName stringByAppendingString:@".ipa"];
+    UIProgressView *progress = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleBar];
+    progress.progressTintColor = ABTheme.accentColor;
+    progress.translatesAutoresizingMaskIntoConstraints = NO;
+    UIView *host = vc.navigationController.view ?: vc.view;
+    [host addSubview:progress];
+    [NSLayoutConstraint activateConstraints:@[
+        [progress.topAnchor constraintEqualToAnchor:host.safeAreaLayoutGuide.topAnchor],
+        [progress.leadingAnchor constraintEqualToAnchor:host.leadingAnchor],
+        [progress.trailingAnchor constraintEqualToAnchor:host.trailingAnchor],
+    ]];
+    [ABToast show:[NSString stringWithFormat:@"正在下载 %@…", fileName] inView:vc.view];
+    __weak UIViewController *weakVC = vc;
+    NSURLSessionDownloadTask *task = [NSURLSession.sharedSession downloadTaskWithURL:u
+        completionHandler:^(NSURL *location, NSURLResponse *response, NSError *error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [progress removeFromSuperview];
+                if (error || !location) {
+                    [ABToast showError:error ?: [NSError errorWithDomain:@"ABIPAShare" code:-1
+                        userInfo:@{NSLocalizedDescriptionKey: @"下载失败"}] inView:weakVC.view];
+                    return;
+                }
+                NSURL *dest = [NSURL fileURLWithPath:
+                    [NSTemporaryDirectory() stringByAppendingPathComponent:fileName]];
+                [NSFileManager.defaultManager removeItemAtURL:dest error:nil];
+                NSError *moveError = nil;
+                if (![NSFileManager.defaultManager moveItemAtURL:location toURL:dest error:&moveError]) {
+                    [ABToast showError:moveError inView:weakVC.view];
+                    return;
+                }
+                [ABTheme successHaptic];
+                UIActivityViewController *share = [[UIActivityViewController alloc]
+                    initWithActivityItems:@[dest] applicationActivities:nil];
+                share.popoverPresentationController.sourceView = weakVC.view;
+                share.popoverPresentationController.sourceRect = CGRectMake(
+                    CGRectGetMidX(weakVC.view.bounds), CGRectGetMidY(weakVC.view.bounds), 1, 1);
+                [weakVC presentViewController:share animated:YES completion:nil];
+            });
+        }];
+    [task resume];
+    // 进度轮询更新进度条，简单可靠
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        while (task.state == NSURLSessionTaskStateRunning) {
+            double f = task.progress.fractionCompleted;
+            dispatch_async(dispatch_get_main_queue(), ^{ progress.progress = (float)f; });
+            [NSThread sleepForTimeInterval:0.2];
+        }
+    });
+}
+
+@end

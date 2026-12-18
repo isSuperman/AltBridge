@@ -45,4 +45,9 @@ NS_ASSUME_NONNULL_BEGIN
                      name:(nullable NSString *)name sha256:(nullable NSString *)sha256;
 @end
 
+/// 下载 IPA 后弹系统分享（可交给 Gnoix 等自签工具打开）
+@interface ABIPAShare : NSObject
++ (void)shareFrom:(UIViewController *)vc url:(NSString *)url name:(nullable NSString *)name;
+@end
+
 NS_ASSUME_NONNULL_END

@@ -258,7 +258,7 @@
         style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
             [weakSelf importToLCSignFile:file forApp:app];
         }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"下载 IPA"
+    [sheet addAction:[UIAlertAction actionWithTitle:@"分享 IPA"
         style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
             [weakSelf downloadFile:file forApp:app];
         }]];
