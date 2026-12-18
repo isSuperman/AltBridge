@@ -26,7 +26,9 @@ typedef NS_ENUM(NSInteger, ABSortMode) {
 @implementation ABBrowseViewController
 
 - (instancetype)init {
-    return [super initWithStyle:UITableViewStyleInsetGrouped];
+    self = [super initWithStyle:UITableViewStyleInsetGrouped];
+    if (self) _sortMode = ABSortModeName; // 默认按名称升序
+    return self;
 }
 
 - (void)viewDidLoad {
