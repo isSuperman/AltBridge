@@ -420,8 +420,9 @@ typedef NS_ENUM(NSInteger, ABStoreScope) {
     NSMutableDictionary<NSString *, ABSourceApp *> *byBundle = [NSMutableDictionary dictionary];
     NSMutableArray<ABSourceApp *> *result = [NSMutableArray array];
     for (ABSourceApp *app in [self.selfApps arrayByAddingObjectsFromArray:self.thirdApps]) {
-        NSString *key = app.bundleIdentifier.length > 0
-            ? app.bundleIdentifier : [NSString stringWithFormat:@"name:%@", app.name];
+        // 同名应用跨来源重复时也去重（bundle ID 可能不同）
+        NSString *key = [NSString stringWithFormat:@"name:%@",
+            app.name.lowercaseString ?: @""];
         ABSourceApp *existing = byBundle[key];
         if (!existing) {
             byBundle[key] = app;

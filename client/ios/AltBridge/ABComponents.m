@@ -78,6 +78,8 @@
         [stack.trailingAnchor constraintEqualToAnchor:_getButton.leadingAnchor constant:-10],
         [_getButton.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-16],
         [_getButton.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
+        [_getButton.widthAnchor constraintEqualToConstant:72],
+        [_getButton.heightAnchor constraintEqualToConstant:32],
         [stack.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
         [stack.topAnchor constraintGreaterThanOrEqualToAnchor:self.contentView.topAnchor constant:10],
         [stack.bottomAnchor constraintLessThanOrEqualToAnchor:self.contentView.bottomAnchor constant:-10],
