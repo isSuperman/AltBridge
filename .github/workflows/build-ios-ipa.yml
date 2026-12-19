@@ -1,10 +1,8 @@
 name: Build iOS IPA
 
+# 开发阶段只手动触发，节省 Actions 额度；正式版由本地构建上传
 on:
   workflow_dispatch:
-  push:
-    tags:
-      - "ios-v*"
 
 permissions:
   contents: write
