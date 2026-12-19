@@ -109,9 +109,7 @@
         if (version.date) [metaParts addObject:[ABTheme formatRelativeDate:version.date]];
         if (version.size > 0) [metaParts addObject:[ABTheme formatBytes:version.size]];
     }
-    NSString *originText = nil;
-    if (showOrigin && app.origin == ABAppOriginSelfBuilt) originText = @"自建";
-    if (showOrigin && app.origin == ABAppOriginThirdParty) originText = @"三方";
+    NSString *originText = nil;  // 来源已由顶部标签区分，行内不再标注，避免截断
     // App Store 式两行：副标题一行，真实副标题优先，否则版本·时间·大小
     NSString *secondary;
     if (subtitle.length > 0) {

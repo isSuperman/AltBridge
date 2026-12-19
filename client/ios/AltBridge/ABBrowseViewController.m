@@ -123,6 +123,7 @@ typedef NS_ENUM(NSInteger, ABStoreScope) {
         [_versionLabel.centerYAnchor constraintEqualToAnchor:_getButton.centerYAnchor],
         [_getButton.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-16],
         [_getButton.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-14],
+        [_getButton.heightAnchor constraintEqualToConstant:32],
     ]];
     return self;
 }
