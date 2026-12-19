@@ -36,6 +36,8 @@ typedef NS_ENUM(NSInteger, ABStoreScope) {
 @property (nonatomic, strong, nullable) NSError *loadError;
 @property (nonatomic, assign) BOOL loading;
 @property (nonatomic, strong) UISearchController *searchController;
+@property (nonatomic, copy) NSArray<NSString *> *lastLocalRepos;
+@property (nonatomic, copy) NSArray<NSString *> *lastLocalFeeds;
 @end
 
 
@@ -290,7 +292,25 @@ typedef NS_ENUM(NSInteger, ABStoreScope) {
     [NSNotificationCenter.defaultCenter addObserver:self
         selector:@selector(connectionChanged)
             name:ABConnectionDidChangeNotification object:nil];
+    self.lastLocalRepos = ABStore.shared.localRepos;
+    self.lastLocalFeeds = ABStore.shared.localFeeds;
     [self reloadData];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    // 在源页增删订阅源/仓库（推荐源、批量导入、删除）后回首页自动刷新
+    NSArray<NSString *> *repos = ABStore.shared.localRepos;
+    NSArray<NSString *> *feeds = ABStore.shared.localFeeds;
+    if (self.lastLocalRepos && self.lastLocalFeeds &&
+        (![repos isEqualToArray:self.lastLocalRepos] ||
+         ![feeds isEqualToArray:self.lastLocalFeeds])) {
+        if (self.loading) return; // 等下次出现再刷新，不丢变更
+        self.lastLocalRepos = repos;
+        self.lastLocalFeeds = feeds;
+        [ABLocalSource invalidateCache];
+        [self reloadData];
+    }
 }
 
 - (void)connectionChanged {
@@ -322,6 +342,13 @@ typedef NS_ENUM(NSInteger, ABStoreScope) {
     for (NSInteger i = 0; i < (NSInteger)titles.count; i++) {
         UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
         button.tag = i;
+        // 定宽：按标题自适应，禁止被 stack 拉伸；超长源名截断
+        [button setContentHuggingPriority:UILayoutPriorityRequired
+                                  forAxis:UILayoutConstraintAxisHorizontal];
+        [button setContentCompressionResistancePriority:UILayoutPriorityRequired
+                                                forAxis:UILayoutConstraintAxisHorizontal];
+        button.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+        [button.widthAnchor constraintLessThanOrEqualToConstant:180].active = YES;
         [button addTarget:self action:@selector(scopeChanged:)
          forControlEvents:UIControlEventTouchUpInside];
         [buttons addObject:button];
@@ -720,6 +747,8 @@ typedef NS_ENUM(NSInteger, ABStoreScope) {
     [header addSubview:scroll];
     UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:self.scopeButtons];
     stack.axis = UILayoutConstraintAxisHorizontal;
+    stack.alignment = UIStackViewAlignmentCenter;
+    stack.distribution = UIStackViewDistributionFill;
     stack.spacing = 8;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
     [scroll addSubview:stack];
