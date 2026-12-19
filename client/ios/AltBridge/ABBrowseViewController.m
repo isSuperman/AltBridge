@@ -26,7 +26,8 @@ typedef NS_ENUM(NSInteger, ABStoreScope) {
 @property (nonatomic, strong) NSArray<ABSourceApp *> *selfApps;
 @property (nonatomic, strong) NSArray<ABSourceApp *> *thirdApps;
 @property (nonatomic, assign) ABStoreScope scope;
-@property (nonatomic, strong) UISegmentedControl *scopeControl;
+@property (nonatomic, strong) NSArray<UIButton *> *scopeButtons;
+@property (nonatomic, strong) NSArray<ABSourceApp *> *recentApps;
 @property (nonatomic, strong) NSArray<ABSourceApp *> *visibleApps;
 @property (nonatomic, assign) ABSortMode sortMode;
 @property (nonatomic, strong, nullable) NSError *loadError;
@@ -34,10 +35,214 @@ typedef NS_ENUM(NSInteger, ABStoreScope) {
 @property (nonatomic, strong) UISearchController *searchController;
 @end
 
+
+#pragma mark - 最近更新卡片
+
+@interface ABRecentCardCell : UICollectionViewCell
+@property (nonatomic, copy, nullable) void (^onGet)(void);
+- (void)configureWithApp:(ABSourceApp *)app;
+@end
+
+@implementation ABRecentCardCell {
+    ABIconView *_iconView;
+    UILabel *_nameLabel;
+    UILabel *_subtitleLabel;
+    UILabel *_versionLabel;
+    UIButton *_getButton;
+}
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (!self) return nil;
+    self.contentView.backgroundColor = UIColor.secondarySystemBackgroundColor;
+    self.contentView.layer.cornerRadius = 18;
+    self.contentView.layer.cornerCurve = kCACornerCurveContinuous;
+    self.layer.shadowColor = UIColor.blackColor.CGColor;
+    self.layer.shadowOpacity = 0.08;
+    self.layer.shadowRadius = 10;
+    self.layer.shadowOffset = CGSizeMake(0, 3);
+    self.layer.masksToBounds = NO;
+
+    _iconView = [ABIconView new];
+    _iconView.translatesAutoresizingMaskIntoConstraints = NO;
+    _nameLabel = [UILabel new];
+    _nameLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
+    _nameLabel.adjustsFontForContentSizeCategory = YES;
+    _nameLabel.numberOfLines = 1;
+    _subtitleLabel = [UILabel new];
+    _subtitleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+    _subtitleLabel.textColor = UIColor.secondaryLabelColor;
+    _subtitleLabel.adjustsFontForContentSizeCategory = YES;
+    _subtitleLabel.numberOfLines = 2;
+    _versionLabel = [UILabel new];
+    _versionLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
+    _versionLabel.textColor = UIColor.tertiaryLabelColor;
+    _versionLabel.adjustsFontForContentSizeCategory = YES;
+    _versionLabel.numberOfLines = 1;
+
+    UIButtonConfiguration *getConfig = [UIButtonConfiguration filledButtonConfiguration];
+    getConfig.title = @"获取";
+    getConfig.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    getConfig.contentInsets = NSDirectionalEdgeInsetsMake(5, 14, 5, 14);
+    getConfig.baseBackgroundColor = UIColor.secondarySystemFillColor;
+    getConfig.baseForegroundColor = ABTheme.accentColor;
+    getConfig.titleTextAttributesTransformer =
+        ^NSDictionary<NSAttributedStringKey, id> *(NSDictionary<NSAttributedStringKey, id> *attrs) {
+            NSMutableDictionary *updated = [attrs mutableCopy];
+            updated[NSFontAttributeName] =
+                [UIFont systemFontOfSize:14 weight:UIFontWeightBold];
+            return updated;
+        };
+    __weak typeof(self) weakSelf = self;
+    _getButton = [UIButton buttonWithConfiguration:getConfig
+        primaryAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
+            if (weakSelf.onGet) weakSelf.onGet();
+        }]];
+    _getButton.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UIStackView *textStack = [[UIStackView alloc]
+        initWithArrangedSubviews:@[_nameLabel, _subtitleLabel]];
+    textStack.axis = UILayoutConstraintAxisVertical;
+    textStack.spacing = 2;
+    textStack.translatesAutoresizingMaskIntoConstraints = NO;
+
+    [self.contentView addSubview:_iconView];
+    [self.contentView addSubview:textStack];
+    [self.contentView addSubview:_versionLabel];
+    [self.contentView addSubview:_getButton];
+    [NSLayoutConstraint activateConstraints:@[
+        [_iconView.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16],
+        [_iconView.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:16],
+        [_iconView.widthAnchor constraintEqualToConstant:56],
+        [_iconView.heightAnchor constraintEqualToConstant:56],
+        [textStack.leadingAnchor constraintEqualToAnchor:_iconView.trailingAnchor constant:12],
+        [textStack.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-16],
+        [textStack.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:18],
+        [_versionLabel.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16],
+        [_versionLabel.trailingAnchor constraintLessThanOrEqualToAnchor:_getButton.leadingAnchor constant:-10],
+        [_versionLabel.centerYAnchor constraintEqualToAnchor:_getButton.centerYAnchor],
+        [_getButton.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-16],
+        [_getButton.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-14],
+    ]];
+    return self;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    self.layer.shadowPath = [UIBezierPath
+        bezierPathWithRoundedRect:self.bounds cornerRadius:18].CGPath;
+}
+
+- (void)configureWithApp:(ABSourceApp *)app {
+    _nameLabel.text = app.name;
+    NSString *subtitle = app.subtitle;
+    if ([subtitle hasPrefix:app.name] || [subtitle hasPrefix:@"by "] ||
+        [subtitle isEqualToString:app.developerName]) {
+        subtitle = app.developerName;
+    }
+    _subtitleLabel.text = subtitle;
+    ABAppVersion *version = app.latestVersion;
+    NSMutableArray *parts = [NSMutableArray array];
+    if (version) {
+        [parts addObject:[NSString stringWithFormat:@"v%@", version.displayVersion]];
+        if (version.date) [parts addObject:[ABTheme formatRelativeDate:version.date]];
+        if (version.size > 0) [parts addObject:[ABTheme formatBytes:version.size]];
+    }
+    _versionLabel.text = [parts componentsJoinedByString:@"  ·  "];
+    _getButton.hidden = version.downloadURL.length == 0;
+    NSURL *iconURL = app.iconURL.length > 0 ? [NSURL URLWithString:app.iconURL] : nil;
+    [_iconView setIconURL:iconURL name:app.name tintHex:app.tintColor];
+}
+
+@end
+
+@interface ABRecentRowCell : UITableViewCell <UICollectionViewDataSource, UICollectionViewDelegate>
+@property (nonatomic, strong) NSArray<ABSourceApp *> *apps;
+@property (nonatomic, copy, nullable) void (^onSelect)(ABSourceApp *app);
+@property (nonatomic, copy, nullable) void (^onGet)(ABSourceApp *app);
+@end
+
+@implementation ABRecentRowCell {
+    UICollectionView *_collectionView;
+}
+
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier {
+    self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
+    if (!self) return nil;
+    self.selectionStyle = UITableViewCellSelectionStyleNone;
+    self.backgroundColor = UIColor.systemBackgroundColor;
+    self.contentView.backgroundColor = UIColor.systemBackgroundColor;
+    self.separatorInset = UIEdgeInsetsMake(0, 10000, 0, 0);
+
+    UILabel *title = [UILabel new];
+    title.text = @"最近更新";
+    title.font = [UIFont preferredFontForTextStyle:UIFontTextStyleTitle3];
+    title.font = [UIFont systemFontOfSize:title.font.pointSize weight:UIFontWeightBold];
+    title.adjustsFontForContentSizeCategory = YES;
+    title.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UICollectionViewFlowLayout *layout = [UICollectionViewFlowLayout new];
+    layout.scrollDirection = UICollectionViewScrollDirectionHorizontal;
+    layout.itemSize = CGSizeMake(260, 150);
+    layout.minimumLineSpacing = 14;
+    layout.sectionInset = UIEdgeInsetsMake(4, 16, 12, 16);
+    _collectionView = [[UICollectionView alloc] initWithFrame:CGRectZero
+                                         collectionViewLayout:layout];
+    _collectionView.backgroundColor = UIColor.clearColor;
+    _collectionView.showsHorizontalScrollIndicator = NO;
+    _collectionView.dataSource = self;
+    _collectionView.delegate = self;
+    _collectionView.translatesAutoresizingMaskIntoConstraints = NO;
+    [_collectionView registerClass:ABRecentCardCell.class
+        forCellWithReuseIdentifier:@"card"];
+
+    [self.contentView addSubview:title];
+    [self.contentView addSubview:_collectionView];
+    [NSLayoutConstraint activateConstraints:@[
+        [title.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16],
+        [title.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:14],
+        [_collectionView.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:6],
+        [_collectionView.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor],
+        [_collectionView.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor],
+        [_collectionView.heightAnchor constraintEqualToConstant:166],
+        [_collectionView.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor],
+    ]];
+    return self;
+}
+
+- (void)setApps:(NSArray<ABSourceApp *> *)apps {
+    _apps = apps;
+    [_collectionView reloadData];
+    [_collectionView setContentOffset:CGPointZero animated:NO];
+}
+
+- (NSInteger)collectionView:(UICollectionView *)collectionView
+     numberOfItemsInSection:(NSInteger)section {
+    return self.apps.count;
+}
+
+- (UICollectionViewCell *)collectionView:(UICollectionView *)collectionView
+                  cellForItemAtIndexPath:(NSIndexPath *)indexPath {
+    ABRecentCardCell *cell = [collectionView
+        dequeueReusableCellWithReuseIdentifier:@"card" forIndexPath:indexPath];
+    ABSourceApp *app = self.apps[indexPath.item];
+    [cell configureWithApp:app];
+    __weak typeof(self) weakSelf = self;
+    cell.onGet = ^{ if (weakSelf.onGet) weakSelf.onGet(app); };
+    return cell;
+}
+
+- (void)collectionView:(UICollectionView *)collectionView
+    didSelectItemAtIndexPath:(NSIndexPath *)indexPath {
+    if (self.onSelect) self.onSelect(self.apps[indexPath.item]);
+}
+
+@end
+
 @implementation ABBrowseViewController
 
 - (instancetype)init {
-    self = [super initWithStyle:UITableViewStyleInsetGrouped];
+    self = [super initWithStyle:UITableViewStylePlain];
     if (self) _sortMode = ABSortModeName; // 默认按名称升序
     return self;
 }
@@ -47,14 +252,27 @@ typedef NS_ENUM(NSInteger, ABStoreScope) {
     self.title = @"商店";
     self.navigationController.navigationBar.prefersLargeTitles = YES;
     self.visibleApps = @[];
+    self.recentApps = @[];
     self.selfApps = @[];
     self.thirdApps = @[];
-    self.scopeControl = [[UISegmentedControl alloc]
-        initWithItems:@[@"全部", @"自建源", @"三方源"]];
-    self.scopeControl.selectedSegmentIndex = ABStoreScopeAll;
-    [self.scopeControl addTarget:self action:@selector(scopeChanged)
-                forControlEvents:UIControlEventValueChanged];
+    self.view.backgroundColor = UIColor.systemBackgroundColor;
+    self.tableView.backgroundColor = UIColor.systemBackgroundColor;
+    self.tableView.separatorColor = UIColor.separatorColor;
+    self.tableView.rowHeight = UITableViewAutomaticDimension;
+    self.tableView.estimatedRowHeight = 86;
+    NSMutableArray *buttons = [NSMutableArray array];
+    NSArray *titles = @[@"全部", @"自建源", @"三方源"];
+    for (NSInteger i = 0; i < (NSInteger)titles.count; i++) {
+        UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+        button.tag = i;
+        [button addTarget:self action:@selector(scopeChanged:)
+         forControlEvents:UIControlEventTouchUpInside];
+        [buttons addObject:button];
+    }
+    self.scopeButtons = buttons;
+    [self updateScopeButtons];
     [self.tableView registerClass:ABAppCell.class forCellReuseIdentifier:@"app"];
+    [self.tableView registerClass:ABRecentRowCell.class forCellReuseIdentifier:@"recent"];
 
     self.searchController = [[UISearchController alloc] initWithSearchResultsController:nil];
     self.searchController.searchResultsUpdater = self;
@@ -159,11 +377,36 @@ typedef NS_ENUM(NSInteger, ABStoreScope) {
 
 #pragma mark - Loading
 
-- (void)scopeChanged {
-    self.scope = (ABStoreScope)self.scopeControl.selectedSegmentIndex;
+- (void)scopeChanged:(UIButton *)sender {
+    if (self.scope == (ABStoreScope)sender.tag) return;
+    self.scope = (ABStoreScope)sender.tag;
     [ABTheme selectionHaptic];
+    [self updateScopeButtons];
     [self applyFilterAndSort];
     [self updateEmptyState];
+}
+
+- (void)updateScopeButtons {
+    NSArray *titles = @[@"全部", @"自建源", @"三方源"];
+    for (UIButton *button in self.scopeButtons) {
+        BOOL selected = button.tag == self.scope;
+        UIButtonConfiguration *config = [UIButtonConfiguration filledButtonConfiguration];
+        config.title = titles[button.tag];
+        config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+        config.contentInsets = NSDirectionalEdgeInsetsMake(7, 16, 7, 16);
+        config.baseBackgroundColor = selected
+            ? UIColor.labelColor : UIColor.secondarySystemFillColor;
+        config.baseForegroundColor = selected
+            ? UIColor.systemBackgroundColor : UIColor.labelColor;
+        config.titleTextAttributesTransformer =
+            ^NSDictionary<NSAttributedStringKey, id> *(NSDictionary<NSAttributedStringKey, id> *attrs) {
+                NSMutableDictionary *updated = [attrs mutableCopy];
+                updated[NSFontAttributeName] =
+                    [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+                return updated;
+            };
+        button.configuration = config;
+    }
 }
 
 - (NSArray<ABSourceApp *> *)allApps {
@@ -353,6 +596,14 @@ typedef NS_ENUM(NSInteger, ABStoreScope) {
         case ABStoreScopeThirdParty: apps = self.thirdApps; break;
         default: apps = [self allApps]; break;
     }
+    NSArray<ABSourceApp *> *byDate = [apps sortedArrayUsingComparator:
+        ^NSComparisonResult(ABSourceApp *a, ABSourceApp *b) {
+            NSDate *dateA = a.latestVersion.date ?: NSDate.distantPast;
+            NSDate *dateB = b.latestVersion.date ?: NSDate.distantPast;
+            return [dateB compare:dateA];
+        }];
+    self.recentApps = [byDate subarrayWithRange:
+        NSMakeRange(0, MIN((NSUInteger)8, byDate.count))];
     NSString *query = [self.searchController.searchBar.text
         stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
     if (query.length > 0) {
@@ -393,183 +644,99 @@ typedef NS_ENUM(NSInteger, ABStoreScope) {
 
 #pragma mark - Table
 
+- (BOOL)showsRecent {
+    return self.recentApps.count > 0 &&
+        self.searchController.searchBar.text.length == 0;
+}
+
+- (NSInteger)appRowOffset {
+    return ([self showsRecent] ? 1 : 0) + (self.visibleApps.count > 0 ? 1 : 0);
+}
+
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return 2;
+    return 1;
 }
 
 - (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
-    if (section != 1) return nil;
     UIView *header = [UIView new];
-    header.backgroundColor = UIColor.clearColor;
-    if (self.scopeControl.superview == header) return header;
-    self.scopeControl.translatesAutoresizingMaskIntoConstraints = NO;
-    [header addSubview:self.scopeControl];
+    header.backgroundColor = UIColor.systemBackgroundColor;
+    UIScrollView *scroll = [UIScrollView new];
+    scroll.showsHorizontalScrollIndicator = NO;
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    [header addSubview:scroll];
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:self.scopeButtons];
+    stack.axis = UILayoutConstraintAxisHorizontal;
+    stack.spacing = 8;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    [scroll addSubview:stack];
     [NSLayoutConstraint activateConstraints:@[
-        [self.scopeControl.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:16],
-        [self.scopeControl.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-16],
-        [self.scopeControl.topAnchor constraintEqualToAnchor:header.topAnchor constant:6],
-        [self.scopeControl.bottomAnchor constraintEqualToAnchor:header.bottomAnchor constant:-6],
+        [scroll.topAnchor constraintEqualToAnchor:header.topAnchor],
+        [scroll.bottomAnchor constraintEqualToAnchor:header.bottomAnchor],
+        [scroll.leadingAnchor constraintEqualToAnchor:header.leadingAnchor],
+        [scroll.trailingAnchor constraintEqualToAnchor:header.trailingAnchor],
+        [stack.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:8],
+        [stack.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-8],
+        [stack.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor constant:16],
+        [stack.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-16],
+        [stack.heightAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.heightAnchor constant:-16],
     ]];
     return header;
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
-    return section == 1 ? 44 : 0.01;
+    return 52;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return section == 0 ? 1 : (NSInteger)self.visibleApps.count;
+    return [self appRowOffset] + (NSInteger)self.visibleApps.count;
 }
-
-
 
 - (UITableViewCell *)tableView:(UITableView *)tableView
          cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (indexPath.section == 0) return [self headerCell];
+    __weak typeof(self) weakSelf = self;
+    if ([self showsRecent] && indexPath.row == 0) {
+        ABRecentRowCell *cell = [tableView dequeueReusableCellWithIdentifier:@"recent"
+                                                                forIndexPath:indexPath];
+        cell.apps = self.recentApps;
+        cell.onSelect = ^(ABSourceApp *app) {
+            ABAppDetailViewController *detail =
+                [[ABAppDetailViewController alloc] initWithApp:app];
+            [weakSelf.navigationController pushViewController:detail animated:YES];
+        };
+        cell.onGet = ^(ABSourceApp *app) {
+            [weakSelf presentGetActionsForApp:app];
+        };
+        return cell;
+    }
+    if (indexPath.row == [self appRowOffset] - 1 && self.visibleApps.count > 0) {
+        UITableViewCell *cell = [UITableViewCell new];
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        cell.backgroundColor = UIColor.systemBackgroundColor;
+        cell.contentView.backgroundColor = UIColor.systemBackgroundColor;
+        cell.separatorInset = UIEdgeInsetsMake(0, 10000, 0, 0);
+        UILabel *title = [UILabel new];
+        BOOL searching = self.searchController.searchBar.text.length > 0;
+        title.text = searching ? @"搜索结果"
+            : self.scope == ABStoreScopeSelfBuilt ? @"自建源"
+            : self.scope == ABStoreScopeThirdParty ? @"三方源" : @"全部应用";
+        title.font = [UIFont systemFontOfSize:
+            [UIFont preferredFontForTextStyle:UIFontTextStyleTitle3].pointSize
+            weight:UIFontWeightBold];
+        title.adjustsFontForContentSizeCategory = YES;
+        title.translatesAutoresizingMaskIntoConstraints = NO;
+        [cell.contentView addSubview:title];
+        [NSLayoutConstraint activateConstraints:@[
+            [title.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:16],
+            [title.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:16],
+            [title.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-6],
+        ]];
+        return cell;
+    }
     ABAppCell *cell = [tableView dequeueReusableCellWithIdentifier:@"app"
                                                       forIndexPath:indexPath];
-    ABSourceApp *app = self.visibleApps[indexPath.row];
+    ABSourceApp *app = self.visibleApps[indexPath.row - [self appRowOffset]];
     [cell configureWithApp:app showOrigin:self.scope == ABStoreScopeAll];
-    __weak typeof(self) weakSelf = self;
     cell.onGet = ^{ [weakSelf presentGetActionsForApp:app]; };
-    return cell;
-}
-
-- (UITableViewCell *)headerCell {
-    UITableViewCell *cell = [UITableViewCell new];
-    cell.selectionStyle = UITableViewCellSelectionStyleNone;
-    cell.backgroundColor = UIColor.clearColor;
-    cell.contentView.backgroundColor = UIColor.clearColor;
-
-    ABGradientView *card = [ABGradientView new];
-    card.layer.cornerRadius = 20;
-    card.layer.cornerCurve = kCACornerCurveContinuous;
-    card.clipsToBounds = YES;
-    card.translatesAutoresizingMaskIntoConstraints = NO;
-    [cell.contentView addSubview:card];
-
-    ABIconView *icon = [ABIconView new];
-    icon.translatesAutoresizingMaskIntoConstraints = NO;
-    NSURL *iconURL = self.source.iconURL.length > 0
-        ? [NSURL URLWithString:self.source.iconURL] : nil;
-    [icon setIconURL:iconURL name:self.source.name ?: @"AltBridge"
-             tintHex:self.source.tintColor];
-    [card addSubview:icon];
-
-    UILabel *name = [UILabel new];
-    name.text = ABStore.shared.demoMode ? @"AltBridge 商店（演示）" : @"AltBridge 商店";
-    name.font = [UIFont preferredFontForTextStyle:UIFontTextStyleTitle3];
-    name.textColor = UIColor.whiteColor;
-    name.adjustsFontForContentSizeCategory = YES;
-    name.numberOfLines = 0;
-    name.translatesAutoresizingMaskIntoConstraints = NO;
-    [card addSubview:name];
-
-    UILabel *subtitle = [UILabel new];
-    subtitle.text = ABStore.shared.isConnected
-        ? @"自建源 + 三方源，一处逛完"
-        : @"GitHub Release · 本地收录 + 订阅源";
-    subtitle.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
-    subtitle.textColor = [UIColor.whiteColor colorWithAlphaComponent:0.88];
-    subtitle.adjustsFontForContentSizeCategory = YES;
-    subtitle.numberOfLines = 0;
-    subtitle.translatesAutoresizingMaskIntoConstraints = NO;
-    [card addSubview:subtitle];
-
-    NSMutableArray *stats = [NSMutableArray array];
-    [stats addObject:[NSString stringWithFormat:@"%lu 个应用",
-                      (unsigned long)[self allApps].count]];
-    NSUInteger sourceCount = ABStore.shared.localFeeds.count
-        + (ABStore.shared.localRepos.count > 0 ? 1 : 0)
-        + (ABStore.shared.isConnected ? 1 : 0);
-    [stats addObject:[NSString stringWithFormat:@"%lu 个来源",
-                      (unsigned long)sourceCount]];
-    if (ABStore.shared.isConnected && ABStore.shared.serverURLString.length > 0) {
-        NSURL *server = [NSURL URLWithString:ABStore.shared.serverURLString];
-        if (server.host) [stats addObject:server.host];
-    }
-    UILabel *statsLabel = [UILabel new];
-    statsLabel.text = [stats componentsJoinedByString:@"  ·  "];
-    statsLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
-    statsLabel.textColor = [UIColor.whiteColor colorWithAlphaComponent:0.75];
-    statsLabel.adjustsFontForContentSizeCategory = YES;
-    statsLabel.numberOfLines = 0;
-    statsLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    [card addSubview:statsLabel];
-
-    // 源地址操作：复制 / 分享，放在卡片上不用进菜单找
-    __weak typeof(self) weakSelf = self;
-    UIButtonConfiguration *copyConfig = [ABTheme glassButtonConfiguration];
-    copyConfig.title = @"复制源地址";
-    copyConfig.image = [ABTheme symbol:@"doc.on.doc" pointSize:13 weight:UIImageSymbolWeightSemibold];
-    copyConfig.imagePadding = 6;
-    copyConfig.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-    copyConfig.contentInsets = NSDirectionalEdgeInsetsMake(6, 12, 6, 12);
-    copyConfig.baseForegroundColor = UIColor.whiteColor;
-    UIButton *copyButton = [UIButton buttonWithConfiguration:copyConfig
-        primaryAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
-            NSString *url = ABStore.shared.serverURLString;
-            if (url.length > 0) {
-                [weakSelf ab_copyText:[url stringByAppendingString:@"/"]
-                                toast:@"源地址已复制，粘贴到 SideStore / AltStore 即可"];
-            } else {
-                [ABToast show:@"配置服务端后才能复制源地址" inView:weakSelf.view];
-            }
-        }]];
-    copyButton.hidden = !ABStore.shared.isConnected;
-    copyButton.translatesAutoresizingMaskIntoConstraints = NO;
-    [card addSubview:copyButton];
-
-    UIButtonConfiguration *shareConfig = [ABTheme glassButtonConfiguration];
-    shareConfig.title = @"分享";
-    shareConfig.image = [ABTheme symbol:@"square.and.arrow.up" pointSize:13 weight:UIImageSymbolWeightSemibold];
-    shareConfig.imagePadding = 6;
-    shareConfig.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-    shareConfig.contentInsets = NSDirectionalEdgeInsetsMake(6, 12, 6, 12);
-    shareConfig.baseForegroundColor = UIColor.whiteColor;
-    UIButton *shareButton = [UIButton buttonWithConfiguration:shareConfig
-        primaryAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
-            NSString *url = ABStore.shared.serverURLString;
-            if (url.length == 0) {
-                [ABToast show:@"连接服务器后才能分享源地址" inView:weakSelf.view];
-                return;
-            }
-            UIActivityViewController *share = [[UIActivityViewController alloc]
-                initWithActivityItems:@[[url stringByAppendingString:@"/"]] applicationActivities:nil];
-            share.popoverPresentationController.sourceView = action.sender;
-            [weakSelf presentViewController:share animated:YES completion:nil];
-        }]];
-    shareButton.hidden = !ABStore.shared.isConnected;
-    shareButton.translatesAutoresizingMaskIntoConstraints = NO;
-    [card addSubview:shareButton];
-
-    [NSLayoutConstraint activateConstraints:@[
-        [card.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:4],
-        [card.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-4],
-        [card.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor],
-        [card.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor],
-        [icon.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14],
-        [icon.topAnchor constraintEqualToAnchor:card.topAnchor constant:14],
-        [icon.widthAnchor constraintEqualToConstant:44],
-        [icon.heightAnchor constraintEqualToConstant:44],
-        [name.leadingAnchor constraintEqualToAnchor:icon.trailingAnchor constant:12],
-        [name.trailingAnchor constraintLessThanOrEqualToAnchor:card.trailingAnchor constant:-16],
-        [name.topAnchor constraintEqualToAnchor:card.topAnchor constant:14],
-        [subtitle.leadingAnchor constraintEqualToAnchor:name.leadingAnchor],
-        [subtitle.trailingAnchor constraintLessThanOrEqualToAnchor:card.trailingAnchor constant:-16],
-        [subtitle.topAnchor constraintEqualToAnchor:name.bottomAnchor constant:3],
-        [statsLabel.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14],
-        [statsLabel.trailingAnchor constraintLessThanOrEqualToAnchor:card.trailingAnchor constant:-16],
-        [statsLabel.topAnchor constraintGreaterThanOrEqualToAnchor:icon.bottomAnchor constant:10],
-        [copyButton.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14],
-        [copyButton.topAnchor constraintEqualToAnchor:statsLabel.bottomAnchor constant:10],
-        [copyButton.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-14],
-        [shareButton.leadingAnchor constraintEqualToAnchor:copyButton.trailingAnchor constant:10],
-        [shareButton.centerYAnchor constraintEqualToAnchor:copyButton.centerYAnchor],
-    ]];
-    if (copyButton.hidden) {
-        [statsLabel.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-14].active = YES;
-    }
     return cell;
 }
 
@@ -633,17 +800,17 @@ typedef NS_ENUM(NSInteger, ABStoreScope) {
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    if (indexPath.section != 1) return;
-    ABAppDetailViewController *detail =
-        [[ABAppDetailViewController alloc] initWithApp:self.visibleApps[indexPath.row]];
+    if (indexPath.row < [self appRowOffset]) return;
+    ABAppDetailViewController *detail = [[ABAppDetailViewController alloc]
+        initWithApp:self.visibleApps[indexPath.row - [self appRowOffset]]];
     [self.navigationController pushViewController:detail animated:YES];
 }
 
 - (UIContextMenuConfiguration *)tableView:(UITableView *)tableView
     contextMenuConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath
                                         point:(CGPoint)point {
-    if (indexPath.section != 1) return nil;
-    ABSourceApp *app = self.visibleApps[indexPath.row];
+    if (indexPath.row < [self appRowOffset]) return nil;
+    ABSourceApp *app = self.visibleApps[indexPath.row - [self appRowOffset]];
     __weak typeof(self) weakSelf = self;
     return [UIContextMenuConfiguration configurationWithIdentifier:nil
         previewProvider:nil

@@ -21,7 +21,8 @@
     _iconView.translatesAutoresizingMaskIntoConstraints = NO;
 
     _nameLabel = [UILabel new];
-    _nameLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
+    _nameLabel.font = [UIFontMetrics.defaultMetrics
+        scaledFontForFont:[UIFont systemFontOfSize:16 weight:UIFontWeightSemibold]];
     _nameLabel.adjustsFontForContentSizeCategory = YES;
     _nameLabel.numberOfLines = 1;
 
@@ -40,19 +41,20 @@
     UIStackView *stack = [[UIStackView alloc]
         initWithArrangedSubviews:@[_nameLabel, _subtitleLabel, _metaLabel]];
     stack.axis = UILayoutConstraintAxisVertical;
-    stack.spacing = 3;
+    stack.spacing = 2;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
 
-    UIButtonConfiguration *getConfig = [UIButtonConfiguration tintedButtonConfiguration];
+    UIButtonConfiguration *getConfig = [UIButtonConfiguration filledButtonConfiguration];
     getConfig.title = @"获取";
     getConfig.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-    getConfig.contentInsets = NSDirectionalEdgeInsetsMake(5, 14, 5, 14);
+    getConfig.contentInsets = NSDirectionalEdgeInsetsMake(6, 16, 6, 16);
+    getConfig.baseBackgroundColor = UIColor.secondarySystemFillColor;
     getConfig.baseForegroundColor = ABTheme.accentColor;
     getConfig.titleTextAttributesTransformer =
         ^NSDictionary<NSAttributedStringKey, id> *(NSDictionary<NSAttributedStringKey, id> *attrs) {
             NSMutableDictionary *updated = [attrs mutableCopy];
             updated[NSFontAttributeName] =
-                [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+                [UIFont systemFontOfSize:15 weight:UIFontWeightBold];
             return updated;
         };
     __weak typeof(self) weakSelf = self;
@@ -68,18 +70,21 @@
     [NSLayoutConstraint activateConstraints:@[
         [_iconView.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16],
         [_iconView.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
-        [_iconView.widthAnchor constraintEqualToConstant:48],
-        [_iconView.heightAnchor constraintEqualToConstant:48],
+        [_iconView.widthAnchor constraintEqualToConstant:62],
+        [_iconView.heightAnchor constraintEqualToConstant:62],
         [_iconView.topAnchor constraintGreaterThanOrEqualToAnchor:self.contentView.topAnchor constant:10],
         [_iconView.bottomAnchor constraintLessThanOrEqualToAnchor:self.contentView.bottomAnchor constant:-10],
-        [stack.leadingAnchor constraintEqualToAnchor:_iconView.trailingAnchor constant:14],
+        [stack.leadingAnchor constraintEqualToAnchor:_iconView.trailingAnchor constant:12],
         [stack.trailingAnchor constraintEqualToAnchor:_getButton.leadingAnchor constant:-10],
-        [_getButton.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-14],
+        [_getButton.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-16],
         [_getButton.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
         [stack.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
         [stack.topAnchor constraintGreaterThanOrEqualToAnchor:self.contentView.topAnchor constant:10],
         [stack.bottomAnchor constraintLessThanOrEqualToAnchor:self.contentView.bottomAnchor constant:-10],
     ]];
+    self.backgroundColor = UIColor.systemBackgroundColor;
+    self.contentView.backgroundColor = UIColor.systemBackgroundColor;
+    self.separatorInset = UIEdgeInsetsMake(0, 90, 0, 0);
     return self;
 }
 
@@ -97,38 +102,33 @@
         [subtitle isEqualToString:app.developerName]) {
         subtitle = nil;
     }
-    self.subtitleLabel.text = subtitle;
-    self.subtitleLabel.hidden = subtitle.length == 0;
-
     ABAppVersion *version = app.latestVersion;
-    NSMutableAttributedString *meta = [NSMutableAttributedString new];
-    UIFont *metaFont = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
+    NSMutableArray *metaParts = [NSMutableArray array];
     if (version) {
-        [meta appendAttributedString:[[NSAttributedString alloc]
-            initWithString:[NSString stringWithFormat:@"v%@", version.displayVersion]
-                attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:metaFont.pointSize
-                                                                     weight:UIFontWeightSemibold],
-                             NSForegroundColorAttributeName: ABTheme.accentColor}]];
-        NSMutableArray *rest = [NSMutableArray array];
-        if (version.date) [rest addObject:[ABTheme formatRelativeDate:version.date]];
-        if (version.size > 0) [rest addObject:[ABTheme formatBytes:version.size]];
-        if (showOrigin && app.origin == ABAppOriginSelfBuilt) [rest addObject:@"自建"];
-        if (showOrigin && app.origin == ABAppOriginThirdParty) [rest addObject:@"三方"];
-        if (rest.count > 0) {
-            [meta appendAttributedString:[[NSAttributedString alloc]
-                initWithString:[@"  ·  " stringByAppendingString:
-                                [rest componentsJoinedByString:@"  ·  "]]
-                    attributes:@{NSFontAttributeName: metaFont,
-                                 NSForegroundColorAttributeName: UIColor.tertiaryLabelColor}]];
-        }
+        [metaParts addObject:[NSString stringWithFormat:@"v%@", version.displayVersion]];
+        if (version.date) [metaParts addObject:[ABTheme formatRelativeDate:version.date]];
+        if (version.size > 0) [metaParts addObject:[ABTheme formatBytes:version.size]];
     }
-    self.metaLabel.attributedText = meta;
-    self.metaLabel.hidden = meta.length == 0;
+    NSString *originText = nil;
+    if (showOrigin && app.origin == ABAppOriginSelfBuilt) originText = @"自建";
+    if (showOrigin && app.origin == ABAppOriginThirdParty) originText = @"三方";
+    // App Store 式两行：副标题一行，真实副标题优先，否则版本·时间·大小
+    NSString *secondary;
+    if (subtitle.length > 0) {
+        secondary = originText
+            ? [NSString stringWithFormat:@"%@  ·  %@", subtitle, originText] : subtitle;
+    } else {
+        if (originText) [metaParts addObject:originText];
+        secondary = [metaParts componentsJoinedByString:@"  ·  "];
+    }
+    self.subtitleLabel.text = secondary;
+    self.subtitleLabel.hidden = secondary.length == 0;
+    self.metaLabel.hidden = YES;
 
     NSURL *iconURL = app.iconURL.length > 0 ? [NSURL URLWithString:app.iconURL] : nil;
     [self.iconView setIconURL:iconURL name:app.name tintHex:app.tintColor];
-    self.accessibilityLabel = [NSString stringWithFormat:@"%@，%@，%@",
-        app.name, subtitle ?: @"", self.metaLabel.text ?: @""];
+    self.accessibilityLabel = [NSString stringWithFormat:@"%@，%@",
+        app.name, secondary ?: @""];
 }
 
 @end

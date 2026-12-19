@@ -6,7 +6,7 @@
 
 typedef NS_ENUM(NSInteger, ABDetailSection) {
     ABDetailSectionHero = 0,
-    ABDetailSectionActions,
+    ABDetailSectionInfoStrip,
     ABDetailSectionAbout,
     ABDetailSectionScreenshots,
     ABDetailSectionVersions,
@@ -21,7 +21,7 @@ typedef NS_ENUM(NSInteger, ABDetailSection) {
 @implementation ABAppDetailViewController
 
 - (instancetype)initWithApp:(ABSourceApp *)app {
-    self = [super initWithStyle:UITableViewStyleInsetGrouped];
+    self = [super initWithStyle:UITableViewStylePlain];
     if (self) _app = app;
     return self;
 }
@@ -30,6 +30,9 @@ typedef NS_ENUM(NSInteger, ABDetailSection) {
     [super viewDidLoad];
     self.title = self.app.name;
     self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
+    self.view.backgroundColor = UIColor.systemBackgroundColor;
+    self.tableView.backgroundColor = UIColor.systemBackgroundColor;
+    self.tableView.separatorColor = UIColor.separatorColor;
 
     NSMutableArray *actions = [NSMutableArray array];
     if (self.app.sourceURL.length > 0) {
@@ -68,7 +71,7 @@ typedef NS_ENUM(NSInteger, ABDetailSection) {
 - (BOOL)sectionVisible:(ABDetailSection)section {
     switch (section) {
         case ABDetailSectionHero: return YES;
-        case ABDetailSectionActions: return self.app.latestVersion.downloadURL.length > 0;
+        case ABDetailSectionInfoStrip: return YES;
         case ABDetailSectionAbout: return self.app.localizedDescription.length > 0;
         case ABDetailSectionScreenshots: return self.app.screenshotURLs.count > 0;
         case ABDetailSectionVersions: return self.app.versions.count > 0;
@@ -100,9 +103,36 @@ typedef NS_ENUM(NSInteger, ABDetailSection) {
     switch ([self sectionAtIndex:section]) {
         case ABDetailSectionVersions: return self.app.versions.count;
         case ABDetailSectionInfo: return [self infoRows].count;
-        case ABDetailSectionActions: return 4;
+        case ABDetailSectionInfoStrip: return 1;
         default: return 1;
     }
+}
+
+- (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
+    NSString *title = [self tableView:tableView titleForHeaderInSection:section];
+    if (title.length == 0) return nil;
+    UIView *header = [UIView new];
+    header.backgroundColor = UIColor.systemBackgroundColor;
+    UILabel *label = [UILabel new];
+    label.text = title;
+    label.font = [UIFont systemFontOfSize:
+        [UIFont preferredFontForTextStyle:UIFontTextStyleTitle3].pointSize
+        weight:UIFontWeightBold];
+    label.adjustsFontForContentSizeCategory = YES;
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+    [header addSubview:label];
+    [NSLayoutConstraint activateConstraints:@[
+        [label.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:16],
+        [label.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-16],
+        [label.topAnchor constraintEqualToAnchor:header.topAnchor constant:18],
+        [label.bottomAnchor constraintEqualToAnchor:header.bottomAnchor constant:-6],
+    ]];
+    return header;
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
+    return [self tableView:tableView titleForHeaderInSection:section].length > 0
+        ? UITableViewAutomaticDimension : 0.01;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
@@ -116,8 +146,8 @@ typedef NS_ENUM(NSInteger, ABDetailSection) {
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    if ([self sectionAtIndex:section] == ABDetailSectionActions) {
-        return @"点「导入 LCSign」可一键导入 LCSign 签名安装；「分享 IPA」下载后可用系统分享交给 Gnoix 等自签工具。";
+    if ([self sectionAtIndex:section] == ABDetailSectionHero) {
+        return @"点「获取」可导入 LCSign 签名安装，或分享 IPA 交给 Gnoix 等自签工具。";
     }
     if ([self sectionAtIndex:section] == ABDetailSectionVersions &&
         self.app.latestVersion.sha256.length > 0) {
@@ -158,7 +188,7 @@ typedef NS_ENUM(NSInteger, ABDetailSection) {
          cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     switch ([self sectionAtIndex:indexPath.section]) {
         case ABDetailSectionHero: return [self heroCell];
-        case ABDetailSectionActions: return [self actionCellAtRow:indexPath.row];
+        case ABDetailSectionInfoStrip: return [self infoStripCell];
         case ABDetailSectionAbout: return [self aboutCell];
         case ABDetailSectionScreenshots: return [self screenshotsCell];
         case ABDetailSectionVersions: return [self versionCellAtRow:indexPath.row];
@@ -170,6 +200,9 @@ typedef NS_ENUM(NSInteger, ABDetailSection) {
 - (UITableViewCell *)heroCell {
     UITableViewCell *cell = [UITableViewCell new];
     cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    cell.backgroundColor = UIColor.systemBackgroundColor;
+    cell.contentView.backgroundColor = UIColor.systemBackgroundColor;
+    cell.separatorInset = UIEdgeInsetsMake(0, 10000, 0, 0);
 
     ABIconView *icon = [ABIconView new];
     icon.translatesAutoresizingMaskIntoConstraints = NO;
@@ -178,34 +211,53 @@ typedef NS_ENUM(NSInteger, ABDetailSection) {
 
     UILabel *name = [UILabel new];
     name.text = self.app.name;
-    name.font = [UIFont preferredFontForTextStyle:UIFontTextStyleTitle2];
+    name.font = [UIFont systemFontOfSize:
+        [UIFont preferredFontForTextStyle:UIFontTextStyleTitle2].pointSize
+        weight:UIFontWeightBold];
     name.adjustsFontForContentSizeCategory = YES;
-    name.numberOfLines = 0;
+    name.numberOfLines = 2;
 
     UILabel *subtitle = [UILabel new];
-    subtitle.text = self.app.subtitle.length > 0 ? self.app.subtitle : self.app.developerName;
+    NSString *subtitleText = self.app.subtitle;
+    if ([subtitleText hasPrefix:self.app.name] || [subtitleText hasPrefix:@"by "] ||
+        [subtitleText isEqualToString:self.app.developerName]) {
+        subtitleText = self.app.developerName;
+    }
+    subtitle.text = subtitleText;
     subtitle.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
     subtitle.textColor = UIColor.secondaryLabelColor;
     subtitle.adjustsFontForContentSizeCategory = YES;
-    subtitle.numberOfLines = 0;
+    subtitle.numberOfLines = 2;
+    subtitle.hidden = subtitleText.length == 0;
 
-    ABAppVersion *version = self.app.latestVersion;
-    NSMutableArray *meta = [NSMutableArray array];
-    if (version) {
-        [meta addObject:[NSString stringWithFormat:@"v%@", version.displayVersion]];
-        if (version.size > 0) [meta addObject:[ABTheme formatBytes:version.size]];
-        if (version.date) [meta addObject:[ABTheme formatRelativeDate:version.date]];
-    }
-    UILabel *metaLabel = [UILabel new];
-    metaLabel.text = [meta componentsJoinedByString:@"  ·  "];
-    metaLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
-    metaLabel.textColor = ABTheme.accentColor;
-    metaLabel.adjustsFontForContentSizeCategory = YES;
+    UIButtonConfiguration *getConfig = [UIButtonConfiguration filledButtonConfiguration];
+    getConfig.title = @"获取";
+    getConfig.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    getConfig.contentInsets = NSDirectionalEdgeInsetsMake(7, 28, 7, 28);
+    getConfig.baseBackgroundColor = ABTheme.accentColor;
+    getConfig.baseForegroundColor = UIColor.whiteColor;
+    getConfig.titleTextAttributesTransformer =
+        ^NSDictionary<NSAttributedStringKey, id> *(NSDictionary<NSAttributedStringKey, id> *attrs) {
+            NSMutableDictionary *updated = [attrs mutableCopy];
+            updated[NSFontAttributeName] =
+                [UIFont systemFontOfSize:16 weight:UIFontWeightBold];
+            return updated;
+        };
+    __weak typeof(self) weakSelf = self;
+    UIButton *getButton = [UIButton buttonWithConfiguration:getConfig
+        primaryAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
+            [weakSelf presentGetActions];
+        }]];
+    getButton.hidden = self.app.latestVersion.downloadURL.length == 0;
+    getButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [getButton setContentHuggingPriority:UILayoutPriorityRequired
+                                 forAxis:UILayoutConstraintAxisHorizontal];
 
     UIStackView *stack = [[UIStackView alloc]
-        initWithArrangedSubviews:@[name, subtitle, metaLabel]];
+        initWithArrangedSubviews:@[name, subtitle, getButton]];
     stack.axis = UILayoutConstraintAxisVertical;
-    stack.spacing = 4;
+    stack.alignment = UIStackViewAlignmentLeading;
+    stack.spacing = 5;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
 
     [cell.contentView addSubview:icon];
@@ -214,46 +266,118 @@ typedef NS_ENUM(NSInteger, ABDetailSection) {
         [icon.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:16],
         [icon.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:16],
         [icon.bottomAnchor constraintLessThanOrEqualToAnchor:cell.contentView.bottomAnchor constant:-16],
-        [icon.widthAnchor constraintEqualToConstant:84],
-        [icon.heightAnchor constraintEqualToConstant:84],
+        [icon.widthAnchor constraintEqualToConstant:100],
+        [icon.heightAnchor constraintEqualToConstant:100],
         [stack.leadingAnchor constraintEqualToAnchor:icon.trailingAnchor constant:16],
         [stack.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-16],
-        [stack.centerYAnchor constraintEqualToAnchor:icon.centerYAnchor],
-        [stack.topAnchor constraintGreaterThanOrEqualToAnchor:cell.contentView.topAnchor constant:16],
+        [stack.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:16],
         [stack.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-16],
     ]];
     return cell;
 }
 
-- (UITableViewCell *)actionCellAtRow:(NSInteger)row {
+- (void)presentGetActions {
+    ABAppVersion *version = self.app.latestVersion;
+    if (version.downloadURL.length == 0) return;
+    UIAlertController *sheet = [UIAlertController
+        alertControllerWithTitle:self.app.name
+                         message:[NSString stringWithFormat:@"v%@ · %@",
+                                  version.displayVersion,
+                                  [ABTheme formatBytes:version.size]]
+                  preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    [sheet addAction:[UIAlertAction actionWithTitle:@"导入 LCSign"
+        style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            [weakSelf importVersionToLCSign:version];
+        }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"分享 IPA"
+        style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            [ABIPAShare shareFrom:weakSelf url:version.downloadURL
+                             name:version.downloadURL.lastPathComponent];
+        }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"复制下载链接"
+        style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            [weakSelf ab_copyText:version.downloadURL toast:@"下载链接已复制"];
+        }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"在浏览器中打开"
+        style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            [weakSelf openURLString:version.downloadURL];
+        }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消"
+        style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = self.view;
+    sheet.popoverPresentationController.sourceRect =
+        CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1, 1);
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (UITableViewCell *)infoStripCell {
     UITableViewCell *cell = [UITableViewCell new];
-    if (row == 0) {
-        cell.contentConfiguration = [ABCells contentWithTitle:@"导入 LCSign"
-                                                      subtitle:nil
-                                                        symbol:@"square.and.arrow.down"
-                                                         color:ABTheme.accentColor];
-    } else if (row == 1) {
-        cell.contentConfiguration = [ABCells contentWithTitle:@"分享 IPA"
-                                                      subtitle:nil
-                                                        symbol:@"square.and.arrow.up"
-                                                         color:ABTheme.accentColor];
-    } else if (row == 2) {
-        cell.contentConfiguration = [ABCells contentWithTitle:@"复制 IPA 下载链接"
-                                                      subtitle:nil
-                                                        symbol:@"link"
-                                                         color:ABTheme.accentColor];
-    } else {
-        cell.contentConfiguration = [ABCells contentWithTitle:@"在浏览器中打开下载链接"
-                                                      subtitle:nil
-                                                        symbol:@"safari"
-                                                         color:UIColor.systemBlueColor];
+    cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    cell.backgroundColor = UIColor.systemBackgroundColor;
+    cell.contentView.backgroundColor = UIColor.systemBackgroundColor;
+    cell.separatorInset = UIEdgeInsetsMake(0, 16, 0, 16);
+
+    ABAppVersion *version = self.app.latestVersion;
+    NSArray *items = @[
+        @[@"版本", version ? [NSString stringWithFormat:@"v%@", version.displayVersion] : @"—"],
+        @[@"大小", version.size > 0 ? [ABTheme formatBytes:version.size] : @"—"],
+        @[@"更新", version.date ? [ABTheme formatRelativeDate:version.date] : @"—"],
+        @[@"来源", self.app.origin == ABAppOriginThirdParty ? @"三方源" : @"自建源"],
+    ];
+    UIStackView *row = [UIStackView new];
+    row.axis = UILayoutConstraintAxisHorizontal;
+    row.distribution = UIStackViewDistributionFillEqually;
+    row.translatesAutoresizingMaskIntoConstraints = NO;
+    for (NSInteger i = 0; i < (NSInteger)items.count; i++) {
+        UILabel *caption = [UILabel new];
+        caption.text = items[i][0];
+        caption.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption2];
+        caption.textColor = UIColor.tertiaryLabelColor;
+        caption.textAlignment = NSTextAlignmentCenter;
+        caption.adjustsFontForContentSizeCategory = YES;
+        UILabel *value = [UILabel new];
+        value.text = items[i][1];
+        value.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+        value.textAlignment = NSTextAlignmentCenter;
+        value.adjustsFontForContentSizeCategory = YES;
+        value.numberOfLines = 1;
+        value.adjustsFontSizeToFitWidth = YES;
+        value.minimumScaleFactor = 0.7;
+        UIStackView *column = [[UIStackView alloc]
+            initWithArrangedSubviews:@[caption, value]];
+        column.axis = UILayoutConstraintAxisVertical;
+        column.spacing = 3;
+        if (i > 0) {
+            UIView *divider = [UIView new];
+            divider.backgroundColor = UIColor.separatorColor;
+            divider.translatesAutoresizingMaskIntoConstraints = NO;
+            [column addSubview:divider];
+            [NSLayoutConstraint activateConstraints:@[
+                [divider.leadingAnchor constraintEqualToAnchor:column.leadingAnchor],
+                [divider.topAnchor constraintEqualToAnchor:column.topAnchor constant:2],
+                [divider.bottomAnchor constraintEqualToAnchor:column.bottomAnchor constant:-2],
+                [divider.widthAnchor constraintEqualToConstant:0.5],
+            ]];
+        }
+        [row addArrangedSubview:column];
     }
+    [cell.contentView addSubview:row];
+    [NSLayoutConstraint activateConstraints:@[
+        [row.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:8],
+        [row.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-8],
+        [row.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:12],
+        [row.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-12],
+    ]];
     return cell;
 }
 
 - (UITableViewCell *)aboutCell {
     UITableViewCell *cell = [UITableViewCell new];
     cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    cell.backgroundColor = UIColor.systemBackgroundColor;
+    cell.contentView.backgroundColor = UIColor.systemBackgroundColor;
+    cell.separatorInset = UIEdgeInsetsMake(0, 16, 0, 0);
     UILabel *label = [UILabel new];
     label.text = self.app.localizedDescription;
     label.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
@@ -343,18 +467,7 @@ typedef NS_ENUM(NSInteger, ABDetailSection) {
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     ABDetailSection section = [self sectionAtIndex:indexPath.section];
-    if (section == ABDetailSectionActions) {
-        NSString *url = self.app.latestVersion.downloadURL;
-        if (indexPath.row == 0) {
-            [self importVersionToLCSign:self.app.latestVersion];
-        } else if (indexPath.row == 1) {
-            [ABIPAShare shareFrom:self url:url name:url.lastPathComponent];
-        } else if (indexPath.row == 2) {
-            [self ab_copyText:url toast:@"下载链接已复制"];
-        } else {
-            [self openURLString:url];
-        }
-    } else if (section == ABDetailSectionVersions) {
+    if (section == ABDetailSectionVersions) {
         ABAppVersion *version = self.app.versions[indexPath.row];
         UIAlertController *sheet = [UIAlertController
             alertControllerWithTitle:[NSString stringWithFormat:@"版本 %@", version.displayVersion]
