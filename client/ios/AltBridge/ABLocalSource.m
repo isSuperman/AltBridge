@@ -1,8 +1,11 @@
 #import "ABLocalSource.h"
 #import "ABStore.h"
 
-static NSString *const kCacheKey = @"ab.localCache2";
+static NSString *const kCacheKey = @"ab.localCache3";
 static NSString *const kCacheTimeKey = @"ab.localCacheTime";
+
+@implementation ABFeedGroup
+@end
 
 @implementation ABLocalSource
 
@@ -118,10 +121,29 @@ static NSString *const kCacheTimeKey = @"ab.localCacheTime";
     }];
 }
 
-+ (void)fetchSplitForceRefresh:(BOOL)force
-                    completion:(void (^)(NSArray<ABSourceApp *> *,
-                                         NSArray<ABSourceApp *> *,
-                                         NSError *))completion {
++ (NSString *)feedNameForJSON:(id)json feedURL:(NSString *)feed {
+    NSString *name = [json isKindOfClass:NSDictionary.class] ? json[@"name"] : nil;
+    if ([name isKindOfClass:NSString.class] && name.length > 0) return name;
+    return [NSURL URLWithString:feed].host ?: feed;
+}
+
++ (NSArray<ABFeedGroup *> *)groupsFromDicts:(NSArray *)dicts {
+    NSMutableArray *groups = [NSMutableArray array];
+    for (NSDictionary *dict in [dicts isKindOfClass:NSArray.class] ? dicts : @[]) {
+        if (![dict isKindOfClass:NSDictionary.class]) continue;
+        ABFeedGroup *group = [ABFeedGroup new];
+        group.url = dict[@"url"] ?: @"";
+        group.name = dict[@"name"] ?: [self feedNameForJSON:nil feedURL:group.url];
+        group.apps = [self appsFromDicts:dict[@"apps"] origin:ABAppOriginThirdParty];
+        [groups addObject:group];
+    }
+    return groups;
+}
+
++ (void)fetchGroupedForceRefresh:(BOOL)force
+                      completion:(void (^)(NSArray<ABSourceApp *> *,
+                                           NSArray<ABFeedGroup *> *,
+                                           NSError *))completion {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
     NSData *cached = [defaults dataForKey:kCacheKey];
     NSDate *cachedAt = [defaults objectForKey:kCacheTimeKey];
@@ -130,7 +152,7 @@ static NSString *const kCacheTimeKey = @"ab.localCacheTime";
         NSDictionary *dict = [NSJSONSerialization JSONObjectWithData:cached options:0 error:nil];
         if ([dict isKindOfClass:NSDictionary.class]) {
             completion([self appsFromDicts:dict[@"repoApps"] origin:ABAppOriginSelfBuilt],
-                       [self appsFromDicts:dict[@"feedApps"] origin:ABAppOriginThirdParty], nil);
+                       [self groupsFromDicts:dict[@"feeds"]], nil);
             return;
         }
     }
@@ -141,7 +163,13 @@ static NSString *const kCacheTimeKey = @"ab.localCacheTime";
         return;
     }
     NSMutableArray *repoApps = [NSMutableArray array];
-    NSMutableArray *feedApps = [NSMutableArray array];
+    // 按订阅顺序占位，单个 feed 拉取失败也保留一组（空应用），标签不消失
+    NSMutableArray *feedDicts = [NSMutableArray array];
+    for (NSString *feed in feeds) {
+        [feedDicts addObject:[@{@"url": feed,
+                                @"name": [self feedNameForJSON:nil feedURL:feed],
+                                @"apps": @[]} mutableCopy]];
+    }
     NSMutableArray *errors = [NSMutableArray array];
     dispatch_group_t group = dispatch_group_create();
     for (NSString *repo in repos) {
@@ -154,32 +182,52 @@ static NSString *const kCacheTimeKey = @"ab.localCacheTime";
             dispatch_group_leave(group);
         }];
     }
-    for (NSString *feed in feeds) {
+    [feeds enumerateObjectsUsingBlock:^(NSString *feed, NSUInteger idx, BOOL *stop) {
         dispatch_group_enter(group);
         [self getJSON:feed github:NO completion:^(id json, NSError *error) {
-            @synchronized (feedApps) {
+            @synchronized (feedDicts) {
                 if ([json isKindOfClass:NSDictionary.class]) {
-                    for (NSDictionary *app in json[@"apps"] ?: @[]) [feedApps addObject:app];
+                    NSMutableArray *apps = [NSMutableArray array];
+                    for (NSDictionary *app in json[@"apps"] ?: @[]) {
+                        if ([app isKindOfClass:NSDictionary.class]) [apps addObject:app];
+                    }
+                    feedDicts[idx][@"apps"] = apps;
+                    feedDicts[idx][@"name"] = [self feedNameForJSON:json feedURL:feed];
                 } else if (error) [errors addObject:error.localizedDescription];
             }
             dispatch_group_leave(group);
         }];
-    }
+    }];
     dispatch_group_notify(group, dispatch_get_main_queue(), ^{
-        if (repoApps.count == 0 && feedApps.count == 0 && errors.count > 0) {
+        NSUInteger feedAppCount = 0;
+        for (NSDictionary *dict in feedDicts) feedAppCount += [dict[@"apps"] count];
+        if (repoApps.count == 0 && feedAppCount == 0 && errors.count > 0) {
             completion(@[], @[], [NSError errorWithDomain:@"ABLocalSource" code:-3
                 userInfo:@{NSLocalizedDescriptionKey: errors.firstObject}]);
             return;
         }
-        NSDictionary *dict = @{@"repoApps": repoApps, @"feedApps": feedApps};
+        NSDictionary *dict = @{@"repoApps": repoApps, @"feeds": feedDicts};
         NSData *data = [NSJSONSerialization dataWithJSONObject:dict options:0 error:nil];
         if (data) {
             [defaults setObject:data forKey:kCacheKey];
             [defaults setObject:NSDate.date forKey:kCacheTimeKey];
         }
         completion([self appsFromDicts:repoApps origin:ABAppOriginSelfBuilt],
-                   [self appsFromDicts:feedApps origin:ABAppOriginThirdParty], nil);
+                   [self groupsFromDicts:feedDicts], nil);
     });
+}
+
++ (void)fetchSplitForceRefresh:(BOOL)force
+                    completion:(void (^)(NSArray<ABSourceApp *> *,
+                                         NSArray<ABSourceApp *> *,
+                                         NSError *))completion {
+    [self fetchGroupedForceRefresh:force
+        completion:^(NSArray<ABSourceApp *> *repoApps,
+                     NSArray<ABFeedGroup *> *feedGroups, NSError *error) {
+        NSMutableArray *feedApps = [NSMutableArray array];
+        for (ABFeedGroup *group in feedGroups) [feedApps addObjectsFromArray:group.apps];
+        completion(repoApps, feedApps, error);
+    }];
 }
 
 + (NSArray<ABSourceApp *> *)appsFromDicts:(NSArray *)dicts origin:(ABAppOrigin)origin {

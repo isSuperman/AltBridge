@@ -18,15 +18,18 @@ typedef NS_ENUM(NSInteger, ABSortMode) {
 typedef NS_ENUM(NSInteger, ABStoreScope) {
     ABStoreScopeAll = 0,
     ABStoreScopeSelfBuilt,
-    ABStoreScopeThirdParty,
+    ABStoreScopeFeed, // 某个订阅三方源，见 selectedFeedURL
 };
 
 @interface ABBrowseViewController () <UISearchResultsUpdating>
 @property (nonatomic, strong, nullable) ABSource *source; // 服务端源（概览卡片用）
 @property (nonatomic, strong) NSArray<ABSourceApp *> *selfApps;
 @property (nonatomic, strong) NSArray<ABSourceApp *> *thirdApps;
+@property (nonatomic, strong) NSArray<ABFeedGroup *> *feedGroups;
 @property (nonatomic, assign) ABStoreScope scope;
+@property (nonatomic, copy, nullable) NSString *selectedFeedURL;
 @property (nonatomic, strong) NSArray<UIButton *> *scopeButtons;
+@property (nonatomic, strong) NSArray<NSString *> *scopeTitles;
 @property (nonatomic, strong) NSArray<ABSourceApp *> *recentApps;
 @property (nonatomic, strong) NSArray<ABSourceApp *> *visibleApps;
 @property (nonatomic, assign) ABSortMode sortMode;
@@ -261,22 +264,13 @@ typedef NS_ENUM(NSInteger, ABStoreScope) {
     self.recentApps = @[];
     self.selfApps = @[];
     self.thirdApps = @[];
+    self.feedGroups = @[];
     self.view.backgroundColor = UIColor.systemBackgroundColor;
     self.tableView.backgroundColor = UIColor.systemBackgroundColor;
     self.tableView.separatorColor = UIColor.separatorColor;
     self.tableView.rowHeight = UITableViewAutomaticDimension;
     self.tableView.estimatedRowHeight = 86;
-    NSMutableArray *buttons = [NSMutableArray array];
-    NSArray *titles = @[@"全部", @"自建源", @"三方源"];
-    for (NSInteger i = 0; i < (NSInteger)titles.count; i++) {
-        UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
-        button.tag = i;
-        [button addTarget:self action:@selector(scopeChanged:)
-         forControlEvents:UIControlEventTouchUpInside];
-        [buttons addObject:button];
-    }
-    self.scopeButtons = buttons;
-    [self updateScopeButtons];
+    [self rebuildScopeButtons];
     [self.tableView registerClass:ABAppCell.class forCellReuseIdentifier:@"app"];
     [self.tableView registerClass:ABRecentRowCell.class forCellReuseIdentifier:@"recent"];
 
@@ -303,8 +297,45 @@ typedef NS_ENUM(NSInteger, ABStoreScope) {
     self.source = nil;
     self.selfApps = @[];
     self.thirdApps = @[];
+    self.feedGroups = @[];
     self.loadError = nil;
+    [self rebuildScopeButtons];
     [self reloadData];
+}
+
+/// 标签行：全部 | 自建源 | 每个订阅三方源一个胶囊；选中 feed 被删则回全部
+- (void)rebuildScopeButtons {
+    if (self.scope == ABStoreScopeFeed) {
+        BOOL exists = NO;
+        for (ABFeedGroup *group in self.feedGroups) {
+            if ([group.url isEqualToString:self.selectedFeedURL]) exists = YES;
+        }
+        if (!exists) {
+            self.scope = ABStoreScopeAll;
+            self.selectedFeedURL = nil;
+        }
+    }
+    NSMutableArray *titles = [NSMutableArray arrayWithObjects:@"全部", @"自建源", nil];
+    for (ABFeedGroup *group in self.feedGroups) [titles addObject:group.name ?: @"三方源"];
+    self.scopeTitles = titles;
+    NSMutableArray *buttons = [NSMutableArray array];
+    for (NSInteger i = 0; i < (NSInteger)titles.count; i++) {
+        UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+        button.tag = i;
+        [button addTarget:self action:@selector(scopeChanged:)
+         forControlEvents:UIControlEventTouchUpInside];
+        [buttons addObject:button];
+    }
+    self.scopeButtons = buttons;
+    [self updateScopeButtons];
+}
+
+- (nullable ABFeedGroup *)selectedFeedGroup {
+    if (self.scope != ABStoreScopeFeed) return nil;
+    for (ABFeedGroup *group in self.feedGroups) {
+        if ([group.url isEqualToString:self.selectedFeedURL]) return group;
+    }
+    return nil;
 }
 
 - (void)updateNavButtons {
@@ -384,8 +415,15 @@ typedef NS_ENUM(NSInteger, ABStoreScope) {
 #pragma mark - Loading
 
 - (void)scopeChanged:(UIButton *)sender {
-    if (self.scope == (ABStoreScope)sender.tag) return;
-    self.scope = (ABStoreScope)sender.tag;
+    ABStoreScope newScope = sender.tag == 0 ? ABStoreScopeAll
+        : sender.tag == 1 ? ABStoreScopeSelfBuilt : ABStoreScopeFeed;
+    NSString *newFeedURL = newScope == ABStoreScopeFeed
+        ? self.feedGroups[sender.tag - 2].url : nil;
+    if (self.scope == newScope &&
+        (newFeedURL == self.selectedFeedURL ||
+         [newFeedURL isEqualToString:self.selectedFeedURL])) return;
+    self.scope = newScope;
+    self.selectedFeedURL = newFeedURL;
     [ABTheme selectionHaptic];
     [self updateScopeButtons];
     [self applyFilterAndSort];
@@ -393,11 +431,13 @@ typedef NS_ENUM(NSInteger, ABStoreScope) {
 }
 
 - (void)updateScopeButtons {
-    NSArray *titles = @[@"全部", @"自建源", @"三方源"];
     for (UIButton *button in self.scopeButtons) {
-        BOOL selected = button.tag == self.scope;
+        BOOL selected = button.tag == 0 ? self.scope == ABStoreScopeAll
+            : button.tag == 1 ? self.scope == ABStoreScopeSelfBuilt
+            : self.scope == ABStoreScopeFeed &&
+              [self.feedGroups[button.tag - 2].url isEqualToString:self.selectedFeedURL];
         UIButtonConfiguration *config = [UIButtonConfiguration filledButtonConfiguration];
-        config.title = titles[button.tag];
+        config.title = self.scopeTitles[button.tag];
         config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
         config.contentInsets = NSDirectionalEdgeInsetsMake(7, 16, 7, 16);
         config.baseBackgroundColor = selected
@@ -445,6 +485,8 @@ typedef NS_ENUM(NSInteger, ABStoreScope) {
         for (ABSourceApp *app in self.source.apps) app.origin = ABAppOriginSelfBuilt;
         self.selfApps = self.source.apps ?: @[];
         self.thirdApps = @[];
+        self.feedGroups = @[];
+        [self rebuildScopeButtons];
         self.loadError = nil;
         [self.refreshControl endRefreshing];
         [self applyFilterAndSort];
@@ -457,15 +499,15 @@ typedef NS_ENUM(NSInteger, ABStoreScope) {
     __weak typeof(self) weakSelf = self;
     dispatch_group_t group = dispatch_group_create();
     __block NSArray<ABSourceApp *> *repoApps = @[];
-    __block NSArray<ABSourceApp *> *feedApps = @[];
+    __block NSArray<ABFeedGroup *> *feedGroups = @[];
     __block ABSource *serverSource = nil;
     __block NSError *firstError = nil;
 
     dispatch_group_enter(group);
-    [ABLocalSource fetchSplitForceRefresh:NO
-        completion:^(NSArray<ABSourceApp *> *repos, NSArray<ABSourceApp *> *feeds, NSError *error) {
+    [ABLocalSource fetchGroupedForceRefresh:NO
+        completion:^(NSArray<ABSourceApp *> *repos, NSArray<ABFeedGroup *> *groups, NSError *error) {
             repoApps = repos ?: @[];
-            feedApps = feeds ?: @[];
+            feedGroups = groups ?: @[];
             if (error && !firstError) firstError = error;
             dispatch_group_leave(group);
         }];
@@ -492,7 +534,11 @@ typedef NS_ENUM(NSInteger, ABStoreScope) {
             weakSelf.source = nil;
         }
         weakSelf.selfApps = selfApps;
+        weakSelf.feedGroups = feedGroups;
+        NSMutableArray *feedApps = [NSMutableArray array];
+        for (ABFeedGroup *group in feedGroups) [feedApps addObjectsFromArray:group.apps];
         weakSelf.thirdApps = feedApps;
+        [weakSelf rebuildScopeButtons];
         if (firstError && selfApps.count == 0 && feedApps.count == 0) {
             weakSelf.loadError = firstError;
         } else {
@@ -567,10 +613,11 @@ typedef NS_ENUM(NSInteger, ABStoreScope) {
             title:@"加载失败" message:self.loadError.localizedDescription
             actionTitle:@"重试"];
         empty.actionHandler = ^{ [weakSelf reloadData]; };
-    } else if (self.scope == ABStoreScopeThirdParty) {
+    } else if (self.scope == ABStoreScopeFeed) {
+        ABFeedGroup *group = [self selectedFeedGroup];
         empty = [[ABEmptyView alloc] initWithSymbol:@"link"
-            title:@"还没有订阅三方源"
-            message:@"订阅 AltStore / SideStore 的源地址，应用就会出现在这里。"
+            title:[NSString stringWithFormat:@"%@ 还没有应用", group.name ?: @"这个源"]
+            message:@"这个源暂时没有可用的应用，或上次拉取失败，下拉刷新试试。"
             actionTitle:@"选择推荐源"];
         empty.actionHandler = ^{ [weakSelf presentRecommendedSources]; };
     } else if (self.scope == ABStoreScopeSelfBuilt) {
@@ -600,7 +647,7 @@ typedef NS_ENUM(NSInteger, ABStoreScope) {
     NSArray<ABSourceApp *> *apps;
     switch (self.scope) {
         case ABStoreScopeSelfBuilt: apps = self.selfApps; break;
-        case ABStoreScopeThirdParty: apps = self.thirdApps; break;
+        case ABStoreScopeFeed: apps = [self selectedFeedGroup].apps ?: @[]; break;
         default: apps = [self allApps]; break;
     }
     NSArray<ABSourceApp *> *byDate = [apps sortedArrayUsingComparator:
@@ -725,7 +772,8 @@ typedef NS_ENUM(NSInteger, ABStoreScope) {
         BOOL searching = self.searchController.searchBar.text.length > 0;
         title.text = searching ? @"搜索结果"
             : self.scope == ABStoreScopeSelfBuilt ? @"自建源"
-            : self.scope == ABStoreScopeThirdParty ? @"三方源" : @"全部应用";
+            : self.scope == ABStoreScopeFeed ? ([self selectedFeedGroup].name ?: @"三方源")
+            : @"全部应用";
         title.font = [UIFont systemFontOfSize:
             [UIFont preferredFontForTextStyle:UIFontTextStyleTitle3].pointSize
             weight:UIFontWeightBold];
