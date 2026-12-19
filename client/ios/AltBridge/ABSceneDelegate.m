@@ -55,7 +55,9 @@
 /// 本地模式：商店 / 收录 / 设置；配置了服务端后才出现备份与服务端管理
 - (void)rebuildTabs {
     BOOL local = ABStore.shared.localMode;
-    NSUInteger selected = self.tabs.selectedIndex;
+    // 首次构建时 selectedIndex 是 NSNotFound，直接用会选到最后一个标签
+    NSUInteger selected = self.tabs.viewControllers.count > 0
+        ? self.tabs.selectedIndex : 0;
     NSMutableArray *controllers = [NSMutableArray array];
     [controllers addObject:[self navWithRoot:[ABBrowseViewController new]
         title:local ? @"商店" : @"源应用"
