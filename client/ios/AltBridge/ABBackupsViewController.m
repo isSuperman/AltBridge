@@ -25,6 +25,8 @@
     [super viewDidLoad];
     self.title = @"IPA 备份";
     self.navigationController.navigationBar.prefersLargeTitles = YES;
+    self.view.backgroundColor = UIColor.systemBackgroundColor;
+    self.tableView.backgroundColor = UIColor.systemBackgroundColor;
 
     UIRefreshControl *refresh = [UIRefreshControl new];
     [refresh addTarget:self action:@selector(reloadData)
@@ -155,6 +157,23 @@
     return nil;
 }
 
+- (void)tableView:(UITableView *)tableView
+  willDisplayCell:(UITableViewCell *)cell
+forRowAtIndexPath:(NSIndexPath *)indexPath {
+    cell.backgroundColor = UIColor.systemBackgroundColor;
+    cell.contentView.backgroundColor = UIColor.systemBackgroundColor;
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
+    return [self tableView:tableView titleForHeaderInSection:section].length > 0
+        ? UITableViewAutomaticDimension : 6;
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForFooterInSection:(NSInteger)section {
+    return [self tableView:tableView titleForFooterInSection:section].length > 0
+        ? UITableViewAutomaticDimension : 6;
+}
+
 - (UITableViewCell *)tableView:(UITableView *)tableView
          cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     if (indexPath.section == 0) {
@@ -211,8 +230,8 @@
             [icon.heightAnchor constraintEqualToConstant:44],
             [stack.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:16],
             [stack.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-16],
-            [stack.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:10],
-            [stack.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-10],
+            [stack.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:8],
+            [stack.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-8],
         ]];
         return cell;
     }
@@ -232,7 +251,7 @@
     UIListContentConfiguration *content = [UIListContentConfiguration subtitleCellConfiguration];
     content.text = title;
     content.secondaryText = [detail componentsJoinedByString:@"  ·  "];
-    content.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(10, 16, 10, 16);
+    content.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(7, 16, 7, 16);
     cell.contentConfiguration = content;
     cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     return cell;

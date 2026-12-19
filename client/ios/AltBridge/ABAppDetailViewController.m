@@ -16,6 +16,7 @@ typedef NS_ENUM(NSInteger, ABDetailSection) {
 
 @interface ABAppDetailViewController ()
 @property (nonatomic, strong) ABSourceApp *app;
+@property (nonatomic, assign) BOOL aboutExpanded;
 @end
 
 @implementation ABAppDetailViewController
@@ -101,6 +102,7 @@ typedef NS_ENUM(NSInteger, ABDetailSection) {
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     switch ([self sectionAtIndex:section]) {
+        case ABDetailSectionAbout: return self.app.sourceURL.length > 0 ? 2 : 1;
         case ABDetailSectionVersions: return self.app.versions.count;
         case ABDetailSectionInfo: return [self infoRows].count;
         case ABDetailSectionInfoStrip: return 1;
@@ -124,8 +126,8 @@ typedef NS_ENUM(NSInteger, ABDetailSection) {
     [NSLayoutConstraint activateConstraints:@[
         [label.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:16],
         [label.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-16],
-        [label.topAnchor constraintEqualToAnchor:header.topAnchor constant:18],
-        [label.bottomAnchor constraintEqualToAnchor:header.bottomAnchor constant:-6],
+        [label.topAnchor constraintEqualToAnchor:header.topAnchor constant:12],
+        [label.bottomAnchor constraintEqualToAnchor:header.bottomAnchor constant:-4],
     ]];
     return header;
 }
@@ -146,9 +148,6 @@ typedef NS_ENUM(NSInteger, ABDetailSection) {
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    if ([self sectionAtIndex:section] == ABDetailSectionHero) {
-        return @"点「获取」可导入 LCSign 签名安装，或分享 IPA 交给 Gnoix 等自签工具。";
-    }
     if ([self sectionAtIndex:section] == ABDetailSectionVersions &&
         self.app.latestVersion.sha256.length > 0) {
         return @"点任意版本可以复制它的下载链接或 SHA256 校验值。";
@@ -189,7 +188,8 @@ typedef NS_ENUM(NSInteger, ABDetailSection) {
     switch ([self sectionAtIndex:indexPath.section]) {
         case ABDetailSectionHero: return [self heroCell];
         case ABDetailSectionInfoStrip: return [self infoStripCell];
-        case ABDetailSectionAbout: return [self aboutCell];
+        case ABDetailSectionAbout:
+            return indexPath.row == 0 ? [self aboutCell] : [self sourceLinkCell];
         case ABDetailSectionScreenshots: return [self screenshotsCell];
         case ABDetailSectionVersions: return [self versionCellAtRow:indexPath.row];
         case ABDetailSectionInfo: return [self infoCellAtRow:indexPath.row];
@@ -372,25 +372,77 @@ typedef NS_ENUM(NSInteger, ABDetailSection) {
     return cell;
 }
 
+- (NSString *)cleanedAboutText {
+    NSString *text = self.app.localizedDescription ?: @"";
+    // 服务端把「来源：<裸URL>」拼在描述末尾，去掉它，改用下面的可点行
+    NSRegularExpression *regex = [NSRegularExpression
+        regularExpressionWithPattern:@"\\s*来源[:：]\\s*https?://\\S+\\s*$"
+                             options:0 error:nil];
+    text = [regex stringByReplacingMatchesInString:text options:0
+        range:NSMakeRange(0, text.length) withTemplate:@""];
+    return [text stringByTrimmingCharactersInSet:
+            NSCharacterSet.whitespaceAndNewlineCharacterSet];
+}
+
 - (UITableViewCell *)aboutCell {
     UITableViewCell *cell = [UITableViewCell new];
     cell.selectionStyle = UITableViewCellSelectionStyleNone;
     cell.backgroundColor = UIColor.systemBackgroundColor;
     cell.contentView.backgroundColor = UIColor.systemBackgroundColor;
     cell.separatorInset = UIEdgeInsetsMake(0, 16, 0, 0);
+    NSString *text = [self cleanedAboutText];
     UILabel *label = [UILabel new];
-    label.text = self.app.localizedDescription;
-    label.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    label.text = text;
+    label.font = [UIFont systemFontOfSize:15];
     label.adjustsFontForContentSizeCategory = YES;
-    label.numberOfLines = 0;
-    label.translatesAutoresizingMaskIntoConstraints = NO;
-    [cell.contentView addSubview:label];
+    label.numberOfLines = self.aboutExpanded ? 0 : 3;
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[label]];
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.alignment = UIStackViewAlignmentLeading;
+    stack.spacing = 4;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    if (text.length > 90) {
+        UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
+        config.title = self.aboutExpanded ? @"收起" : @"更多";
+        config.contentInsets = NSDirectionalEdgeInsetsZero;
+        config.baseForegroundColor = ABTheme.accentColor;
+        config.titleTextAttributesTransformer =
+            ^NSDictionary<NSAttributedStringKey, id> *(NSDictionary<NSAttributedStringKey, id> *attrs) {
+                NSMutableDictionary *updated = [attrs mutableCopy];
+                updated[NSFontAttributeName] =
+                    [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+                return updated;
+            };
+        __weak typeof(self) weakSelf = self;
+        UIButton *more = [UIButton buttonWithConfiguration:config
+            primaryAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
+                weakSelf.aboutExpanded = !weakSelf.aboutExpanded;
+                [weakSelf.tableView reloadData];
+            }]];
+        [stack addArrangedSubview:more];
+    }
+    [cell.contentView addSubview:stack];
     [NSLayoutConstraint activateConstraints:@[
-        [label.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:14],
-        [label.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-14],
-        [label.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:16],
-        [label.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-16],
+        [stack.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:8],
+        [stack.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-8],
+        [stack.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:16],
+        [stack.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-16],
     ]];
+    return cell;
+}
+
+- (UITableViewCell *)sourceLinkCell {
+    UITableViewCell *cell = [UITableViewCell new];
+    cell.backgroundColor = UIColor.systemBackgroundColor;
+    cell.contentView.backgroundColor = UIColor.systemBackgroundColor;
+    cell.separatorInset = UIEdgeInsetsMake(0, 16, 0, 0);
+    UIListContentConfiguration *content = [UIListContentConfiguration cellConfiguration];
+    content.text = @"在 GitHub 查看";
+    content.textProperties.color = ABTheme.accentColor;
+    content.textProperties.font = [UIFont systemFontOfSize:15];
+    content.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(8, 16, 8, 16);
+    cell.contentConfiguration = content;
+    cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     return cell;
 }
 
@@ -446,6 +498,11 @@ typedef NS_ENUM(NSInteger, ABDetailSection) {
     content.text = [NSString stringWithFormat:@"版本 %@", version.displayVersion];
     if (row == 0) content.text = [content.text stringByAppendingString:@"  ·  最新"];
     content.secondaryText = [detail componentsJoinedByString:@"  ·  "];
+    content.textProperties.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+    content.secondaryTextProperties.font = [UIFont systemFontOfSize:13];
+    content.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(7, 16, 7, 16);
+    cell.backgroundColor = UIColor.systemBackgroundColor;
+    cell.contentView.backgroundColor = UIColor.systemBackgroundColor;
     cell.contentConfiguration = content;
     cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     return cell;
@@ -458,6 +515,9 @@ typedef NS_ENUM(NSInteger, ABDetailSection) {
     UIListContentConfiguration *content = [UIListContentConfiguration valueCellConfiguration];
     content.text = info[@"title"];
     content.secondaryText = info[@"value"];
+    content.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(8, 16, 8, 16);
+    cell.backgroundColor = UIColor.systemBackgroundColor;
+    cell.contentView.backgroundColor = UIColor.systemBackgroundColor;
     cell.contentConfiguration = content;
     return cell;
 }
@@ -467,6 +527,10 @@ typedef NS_ENUM(NSInteger, ABDetailSection) {
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     ABDetailSection section = [self sectionAtIndex:indexPath.section];
+    if (section == ABDetailSectionAbout && indexPath.row == 1) {
+        [self openURLString:self.app.sourceURL];
+        return;
+    }
     if (section == ABDetailSectionVersions) {
         ABAppVersion *version = self.app.versions[indexPath.row];
         UIAlertController *sheet = [UIAlertController

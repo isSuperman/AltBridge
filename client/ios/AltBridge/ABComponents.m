@@ -149,14 +149,14 @@
 
     _iconView = [ABIconView new];
     _iconView.translatesAutoresizingMaskIntoConstraints = NO;
-    _iconView.layer.cornerRadius = 20; // 头像是圆的，和应用图标区分
+    _iconView.layer.cornerRadius = 12; // 与商店行图标圆角一致
 
     _repoLabel = [UILabel new];
-    _repoLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
+    _repoLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
     _repoLabel.adjustsFontForContentSizeCategory = YES;
 
     _ownerLabel = [UILabel new];
-    _ownerLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
+    _ownerLabel.font = [UIFont systemFontOfSize:13];
     _ownerLabel.textColor = UIColor.secondaryLabelColor;
     _ownerLabel.adjustsFontForContentSizeCategory = YES;
     _ownerLabel.numberOfLines = 2;
@@ -291,7 +291,7 @@
     content.image = [self badgeImageWithSymbol:symbol color:color];
     content.imageProperties.reservedLayoutSize = CGSizeMake(30, 30);
     content.imageProperties.maximumSize = CGSizeMake(30, 30);
-    content.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(10, 16, 10, 16);
+    content.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(8, 16, 8, 16);
     return content;
 }
 

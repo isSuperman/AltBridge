@@ -23,7 +23,7 @@ typedef NS_ENUM(NSInteger, ABReposSection) {
 @property (nonatomic, assign) BOOL saving;
 @property (nonatomic, strong, nullable) NSDictionary<NSString *, ABSourceApp *> *appsByRepo;
 @property (nonatomic, assign) BOOL managingLocal;
-@property (nonatomic, strong) UISegmentedControl *scopeControl;
+@property (nonatomic, strong) NSArray<UIButton *> *scopeButtons;
 @end
 
 @implementation ABReposViewController
@@ -38,6 +38,8 @@ typedef NS_ENUM(NSInteger, ABReposSection) {
     [super viewDidLoad];
     self.title = @"源";
     self.navigationController.navigationBar.prefersLargeTitles = YES;
+    self.view.backgroundColor = UIColor.systemBackgroundColor;
+    self.tableView.backgroundColor = UIColor.systemBackgroundColor;
     [self.tableView registerClass:ABRepoCell.class forCellReuseIdentifier:@"repo"];
 
     __weak typeof(self) weakSelf = self;
@@ -71,11 +73,16 @@ typedef NS_ENUM(NSInteger, ABReposSection) {
       forControlEvents:UIControlEventValueChanged];
     self.refreshControl = refresh;
 
-    self.scopeControl = [[UISegmentedControl alloc]
-        initWithItems:@[@"本地收录", @"服务端收录"]];
-    self.scopeControl.selectedSegmentIndex = 0;
-    [self.scopeControl addTarget:self action:@selector(scopeChanged)
-                forControlEvents:UIControlEventValueChanged];
+    NSMutableArray *scopeButtons = [NSMutableArray array];
+    for (NSInteger i = 0; i < 2; i++) {
+        UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+        button.tag = i;
+        [button addTarget:self action:@selector(scopeChanged:)
+         forControlEvents:UIControlEventTouchUpInside];
+        [scopeButtons addObject:button];
+    }
+    self.scopeButtons = scopeButtons;
+    [self updateScopeButtons];
     [NSNotificationCenter.defaultCenter addObserver:self
         selector:@selector(connectionChanged)
             name:ABConnectionDidChangeNotification object:nil];
@@ -83,8 +90,32 @@ typedef NS_ENUM(NSInteger, ABReposSection) {
     [self reloadData];
 }
 
-- (void)scopeChanged {
-    self.managingLocal = self.scopeControl.selectedSegmentIndex == 0;
+- (void)updateScopeButtons {
+    NSArray *titles = @[@"本地收录", @"服务端收录"];
+    for (UIButton *button in self.scopeButtons) {
+        BOOL selected = (button.tag == 0) == self.managingLocal;
+        UIButtonConfiguration *config = [UIButtonConfiguration filledButtonConfiguration];
+        config.title = titles[button.tag];
+        config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+        config.contentInsets = NSDirectionalEdgeInsetsMake(7, 16, 7, 16);
+        config.baseBackgroundColor = selected
+            ? UIColor.labelColor : UIColor.secondarySystemFillColor;
+        config.baseForegroundColor = selected
+            ? UIColor.systemBackgroundColor : UIColor.labelColor;
+        config.titleTextAttributesTransformer =
+            ^NSDictionary<NSAttributedStringKey, id> *(NSDictionary<NSAttributedStringKey, id> *attrs) {
+                NSMutableDictionary *updated = [attrs mutableCopy];
+                updated[NSFontAttributeName] =
+                    [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+                return updated;
+            };
+        button.configuration = config;
+    }
+}
+
+- (void)scopeChanged:(UIButton *)sender {
+    self.managingLocal = sender.tag == 0;
+    [self updateScopeButtons];
     [ABTheme selectionHaptic];
     self.config = nil;
     self.appsByRepo = nil;
@@ -98,14 +129,18 @@ typedef NS_ENUM(NSInteger, ABReposSection) {
         return;
     }
     if (self.tableView.tableHeaderView) return;
-    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 0, 52)];
-    self.scopeControl.translatesAutoresizingMaskIntoConstraints = NO;
-    [header addSubview:self.scopeControl];
+    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 0, 48)];
+    header.backgroundColor = UIColor.systemBackgroundColor;
+    UIStackView *stack = [[UIStackView alloc]
+        initWithArrangedSubviews:self.scopeButtons];
+    stack.axis = UILayoutConstraintAxisHorizontal;
+    stack.spacing = 8;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    [header addSubview:stack];
     [NSLayoutConstraint activateConstraints:@[
-        [self.scopeControl.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:16],
-        [self.scopeControl.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-16],
-        [self.scopeControl.topAnchor constraintEqualToAnchor:header.topAnchor constant:8],
-        [self.scopeControl.bottomAnchor constraintEqualToAnchor:header.bottomAnchor constant:-8],
+        [stack.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:16],
+        [stack.topAnchor constraintEqualToAnchor:header.topAnchor constant:6],
+        [stack.bottomAnchor constraintEqualToAnchor:header.bottomAnchor constant:-6],
     ]];
     self.tableView.tableHeaderView = header;
 }
@@ -328,7 +363,7 @@ typedef NS_ENUM(NSInteger, ABReposSection) {
     if (!self.managingLocal) {
         // 推荐源订阅到本地收录，先切过去
         self.managingLocal = YES;
-        self.scopeControl.selectedSegmentIndex = 0;
+        [self updateScopeButtons];
         self.config = nil;
         [self reloadData];
     }
@@ -535,6 +570,23 @@ typedef NS_ENUM(NSInteger, ABReposSection) {
             return @"外部源会原样合并进来，和自有仓库一起显示。";
         default: return nil;
     }
+}
+
+- (void)tableView:(UITableView *)tableView
+  willDisplayCell:(UITableViewCell *)cell
+forRowAtIndexPath:(NSIndexPath *)indexPath {
+    cell.backgroundColor = UIColor.systemBackgroundColor;
+    cell.contentView.backgroundColor = UIColor.systemBackgroundColor;
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
+    return [self tableView:tableView titleForHeaderInSection:section].length > 0
+        ? UITableViewAutomaticDimension : 6;
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForFooterInSection:(NSInteger)section {
+    return [self tableView:tableView titleForFooterInSection:section].length > 0
+        ? UITableViewAutomaticDimension : 6;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView

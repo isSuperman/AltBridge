@@ -55,6 +55,8 @@
     [super viewDidLoad];
     self.title = @"我的";
     self.navigationController.navigationBar.prefersLargeTitles = YES;
+    self.view.backgroundColor = UIColor.systemBackgroundColor;
+    self.tableView.backgroundColor = UIColor.systemBackgroundColor;
     UIRefreshControl *refresh = [UIRefreshControl new];
     [refresh addTarget:self action:@selector(reloadData)
       forControlEvents:UIControlEventValueChanged];
@@ -300,6 +302,69 @@
     self.sections = sections;
     self.sectionTitles = titles;
     self.sectionFooters = footers;
+    [self updateStatusHeader];
+}
+
+/// 已配置服务端时顶部状态小卡片：地址 + 版本 + 缓存状态
+- (void)updateStatusHeader {
+    if (!ABStore.shared.isConnected) {
+        self.tableView.tableHeaderView = nil;
+        return;
+    }
+    NSURL *url = [NSURL URLWithString:ABStore.shared.serverURLString];
+    NSString *host = url.port
+        ? [NSString stringWithFormat:@"%@:%@", url.host, url.port] : (url.host ?: @"服务端");
+    NSMutableArray *bits = [NSMutableArray array];
+    if (self.config.serverVersion.length > 0)
+        [bits addObject:[NSString stringWithFormat:@"服务端 v%@", self.config.serverVersion]];
+    if ([self.config.cacheState isEqualToString:@"fresh"]) [bits addObject:@"源缓存新鲜"];
+    else if ([self.config.cacheState isEqualToString:@"expired"]) [bits addObject:@"源缓存已过期"];
+    else if ([self.config.cacheState isEqualToString:@"missing"]) [bits addObject:@"源还没生成"];
+    if (self.config.cacheGeneratedAt)
+        [bits addObject:[NSString stringWithFormat:@"%@更新",
+                         [ABTheme formatRelativeDate:self.config.cacheGeneratedAt]]];
+
+    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 0, 84)];
+    header.backgroundColor = UIColor.systemBackgroundColor;
+    UIView *card = [UIView new];
+    card.backgroundColor = UIColor.secondarySystemBackgroundColor;
+    card.layer.cornerRadius = 16;
+    card.layer.cornerCurve = kCACornerCurveContinuous;
+    card.translatesAutoresizingMaskIntoConstraints = NO;
+    UIImageView *icon = [[UIImageView alloc] initWithImage:
+        [ABTheme symbol:@"server.rack" pointSize:20 weight:UIImageSymbolWeightSemibold]];
+    icon.tintColor = ABTheme.accentColor;
+    icon.contentMode = UIViewContentModeCenter;
+    UILabel *title = [UILabel new];
+    title.text = host;
+    title.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+    title.adjustsFontForContentSizeCategory = YES;
+    UILabel *subtitle = [UILabel new];
+    subtitle.text = bits.count > 0 ? [bits componentsJoinedByString:@" · "] : @"已连接";
+    subtitle.font = [UIFont systemFontOfSize:13];
+    subtitle.textColor = UIColor.secondaryLabelColor;
+    subtitle.adjustsFontForContentSizeCategory = YES;
+    UIStackView *labels = [[UIStackView alloc] initWithArrangedSubviews:@[title, subtitle]];
+    labels.axis = UILayoutConstraintAxisVertical;
+    labels.spacing = 2;
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[icon, labels]];
+    stack.axis = UILayoutConstraintAxisHorizontal;
+    stack.alignment = UIStackViewAlignmentCenter;
+    stack.spacing = 12;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    [card addSubview:stack];
+    [header addSubview:card];
+    [NSLayoutConstraint activateConstraints:@[
+        [card.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:16],
+        [card.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-16],
+        [card.topAnchor constraintEqualToAnchor:header.topAnchor constant:8],
+        [card.bottomAnchor constraintEqualToAnchor:header.bottomAnchor constant:-8],
+        [stack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16],
+        [stack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16],
+        [stack.topAnchor constraintEqualToAnchor:card.topAnchor constant:12],
+        [stack.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-12],
+    ]];
+    self.tableView.tableHeaderView = header;
 }
 
 #pragma mark - 保存
@@ -345,6 +410,23 @@
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     return self.sectionFooters[section];
+}
+
+- (void)tableView:(UITableView *)tableView
+  willDisplayCell:(UITableViewCell *)cell
+forRowAtIndexPath:(NSIndexPath *)indexPath {
+    cell.backgroundColor = UIColor.systemBackgroundColor;
+    cell.contentView.backgroundColor = UIColor.systemBackgroundColor;
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
+    return [self tableView:tableView titleForHeaderInSection:section].length > 0
+        ? UITableViewAutomaticDimension : 6;
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForFooterInSection:(NSInteger)section {
+    return [self tableView:tableView titleForFooterInSection:section].length > 0
+        ? UITableViewAutomaticDimension : 6;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView
