@@ -49,7 +49,6 @@ function parseRepo(input) {
 // 每个仓库单独缓存（命中时不请求 GitHub），只取最新一个版本。
 const PER_REPO_TTL = 3600;
 const NEGATIVE_TTL = 1800; // 失败结果缓存 30 分钟
-const REPO_FIXED_COST = 3;  // repo + releases + tree
 const MAX_VERSIONS = 1;     // 每个仓库只取最新版
 // 缓存结构版本：改了 app 的字段结构（比如 subtitle 规则）就 +1，旧的单仓库缓存自动失效
 const CACHE_SCHEMA = 12;  // 12: 图标获取优化（散装图标/IPA 提取），失效旧头像缓存  // 11: 更新日志里去掉「来源」（只在应用描述里出现一次）
@@ -115,9 +114,9 @@ async function buildOne(repo, env, plain, force, maxVersions = MAX_VERSIONS, pro
       try {
         const parsed = JSON.parse(hit);
         if (parsed && parsed._none) {
-          return { error: '这个仓库的 Release 里没有带 .ipa 的安装包', cached: true, cost: 0 };
+          return { error: '这个仓库的 Release 里没有带 .ipa 的安装包', cached: true };
         }
-        return { app: parsed, cached: true, cost: 0 };
+        return { app: parsed, cached: true };
       } catch {}
     }
   }
@@ -160,7 +159,7 @@ async function buildOne(repo, env, plain, force, maxVersions = MAX_VERSIONS, pro
       cachedComposedIcon,
     });
     if (!app) {
-      return { error: '这个仓库没有可用的安装包', cost: REPO_FIXED_COST + COST_PER_VERSION };
+      return { error: '这个仓库没有可用的安装包' };
     }
     // 图标兜底：owner 头像（不花额外请求）
     if (!app.iconURL) app.iconURL = fallbackIcon(repo) || '';
@@ -170,7 +169,7 @@ async function buildOne(repo, env, plain, force, maxVersions = MAX_VERSIONS, pro
         await env.CACHE.put(key, JSON.stringify(app), { expirationTtl: iconTtl });
       } catch {}
     }
-    return { app, cost: REPO_FIXED_COST + app.versions.length * COST_PER_VERSION };
+    return { app };
   } catch (e) {
     const reason = (e && e.reason) || 'read-error';
     // 只有「永久性」失败才写负缓存（省预算）。
@@ -189,7 +188,7 @@ async function buildOne(repo, env, plain, force, maxVersions = MAX_VERSIONS, pro
     }[reason] || `读取失败（${String((e && e.message) || e)}），稍后重试`;
     // 记一条日志，方便在容器日志里看到到底哪个仓库怎么失败的
     console.warn(`[buildOne] ${repo}: ${msg}`);
-    return { error: msg, cost: REPO_FIXED_COST };
+    return { error: msg };
   }
 }
 
@@ -236,8 +235,8 @@ async function build(repos, env, opts = {}) {
         if (hit) {
           const parsed = JSON.parse(hit);
           results[i] = parsed && parsed._none
-            ? { error: '这个仓库的 Release 里没有带 .ipa 的安装包', cached: true, cost: 0 }
-            : { app: parsed, cached: true, cost: 0 };
+            ? { error: '这个仓库的 Release 里没有带 .ipa 的安装包', cached: true }
+            : { app: parsed, cached: true };
         }
       } catch {}
     }));
