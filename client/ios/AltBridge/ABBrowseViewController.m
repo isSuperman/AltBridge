@@ -99,6 +99,10 @@ typedef NS_ENUM(NSInteger, ABStoreScope) {
             if (weakSelf.onGet) weakSelf.onGet();
         }]];
     _getButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [_getButton setContentHuggingPriority:UILayoutPriorityRequired
+                                  forAxis:UILayoutConstraintAxisVertical];
+    [_getButton setContentCompressionResistancePriority:UILayoutPriorityRequired
+                                                forAxis:UILayoutConstraintAxisVertical];
 
     UIStackView *textStack = [[UIStackView alloc]
         initWithArrangedSubviews:@[_nameLabel, _subtitleLabel]];
@@ -120,9 +124,10 @@ typedef NS_ENUM(NSInteger, ABStoreScope) {
         [textStack.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:18],
         [_versionLabel.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16],
         [_versionLabel.trailingAnchor constraintLessThanOrEqualToAnchor:_getButton.leadingAnchor constant:-10],
-        [_versionLabel.centerYAnchor constraintEqualToAnchor:_getButton.centerYAnchor],
+        [_versionLabel.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-22],
         [_getButton.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-16],
-        [_getButton.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-14],
+        [_getButton.topAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-46],
+        [_getButton.widthAnchor constraintEqualToConstant:72],
         [_getButton.heightAnchor constraintEqualToConstant:32],
     ]];
     return self;
