@@ -1,7 +1,6 @@
 #import "ABSceneDelegate.h"
 #import "ABBrowseViewController.h"
 #import "ABReposViewController.h"
-#import "ABBackupsViewController.h"
 #import "ABSettingsViewController.h"
 #import "ABConnectViewController.h"
 #import "ABStore.h"
@@ -52,30 +51,20 @@
 
 }
 
-/// 本地模式：商店 / 收录 / 设置；配置了服务端后才出现备份与服务端管理
+/// 固定三个标签页：商店 / 源 / 我的。服务端是可选来源，不再切换模式。
 - (void)rebuildTabs {
-    BOOL local = ABStore.shared.localMode;
-    // 首次构建时 selectedIndex 是 NSNotFound，直接用会选到最后一个标签
-    NSUInteger selected = self.tabs.viewControllers.count > 0
-        ? self.tabs.selectedIndex : 0;
-    NSMutableArray *controllers = [NSMutableArray array];
-    [controllers addObject:[self navWithRoot:[ABBrowseViewController new]
-        title:local ? @"商店" : @"源应用"
-        symbol:local ? @"bag" : @"rectangle.stack"
-        selectedSymbol:local ? @"bag.fill" : @"rectangle.stack.fill"]];
-    [controllers addObject:[self navWithRoot:[ABReposViewController new]
-        title:@"收录" symbol:@"chevron.left.forwardslash.chevron.right"
-        selectedSymbol:@"chevron.left.forwardslash.chevron.right"]];
-    if (!local) {
-        [controllers addObject:[self navWithRoot:[ABBackupsViewController new]
-            title:@"备份" symbol:@"externaldrive" selectedSymbol:@"externaldrive.fill"]];
-    }
-    [controllers addObject:[self navWithRoot:[ABSettingsViewController new]
-        title:local ? @"设置" : @"服务端"
-        symbol:local ? @"gearshape" : @"server.rack"
-        selectedSymbol:local ? @"gearshape.fill" : @"server.rack"]];
-    self.tabs.viewControllers = controllers;
-    self.tabs.selectedIndex = MIN(selected, controllers.count - 1);
+    if (self.tabs.viewControllers.count > 0) return; // 结构固定，连接变化只刷新数据
+    self.tabs.viewControllers = @[
+        [self navWithRoot:[ABBrowseViewController new]
+            title:@"商店" symbol:@"bag" selectedSymbol:@"bag.fill"],
+        [self navWithRoot:[ABReposViewController new]
+            title:@"源" symbol:@"rectangle.stack"
+            selectedSymbol:@"rectangle.stack.fill"],
+        [self navWithRoot:[ABSettingsViewController new]
+            title:@"我的" symbol:@"person.crop.circle"
+            selectedSymbol:@"person.crop.circle.fill"],
+    ];
+    self.tabs.selectedIndex = 0; // 冷启动默认商店
 }
 
 @end

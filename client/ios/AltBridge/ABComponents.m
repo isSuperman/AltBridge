@@ -8,7 +8,7 @@
 @property (nonatomic, strong) UILabel *nameLabel;
 @property (nonatomic, strong) UILabel *subtitleLabel;
 @property (nonatomic, strong) UILabel *metaLabel;
-@property (nonatomic, strong) UILabel *versionPill;
+@property (nonatomic, strong) UIButton *getButton;
 @end
 
 @implementation ABAppCell
@@ -16,7 +16,6 @@
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier {
     self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
     if (!self) return nil;
-    self.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
 
     _iconView = [ABIconView new];
     _iconView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -44,6 +43,26 @@
     stack.spacing = 3;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
 
+    UIButtonConfiguration *getConfig = [UIButtonConfiguration tintedButtonConfiguration];
+    getConfig.title = @"获取";
+    getConfig.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    getConfig.contentInsets = NSDirectionalEdgeInsetsMake(5, 14, 5, 14);
+    getConfig.baseForegroundColor = ABTheme.accentColor;
+    getConfig.titleTextAttributesTransformer =
+        ^NSDictionary<NSAttributedStringKey, id> *(NSDictionary<NSAttributedStringKey, id> *attrs) {
+            NSMutableDictionary *updated = [attrs mutableCopy];
+            updated[NSFontAttributeName] =
+                [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+            return updated;
+        };
+    __weak typeof(self) weakSelf = self;
+    _getButton = [UIButton buttonWithConfiguration:getConfig
+        primaryAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
+            if (weakSelf.onGet) weakSelf.onGet();
+        }]];
+    _getButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.contentView addSubview:_getButton];
+
     [self.contentView addSubview:_iconView];
     [self.contentView addSubview:stack];
     [NSLayoutConstraint activateConstraints:@[
@@ -54,7 +73,9 @@
         [_iconView.topAnchor constraintGreaterThanOrEqualToAnchor:self.contentView.topAnchor constant:10],
         [_iconView.bottomAnchor constraintLessThanOrEqualToAnchor:self.contentView.bottomAnchor constant:-10],
         [stack.leadingAnchor constraintEqualToAnchor:_iconView.trailingAnchor constant:14],
-        [stack.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-8],
+        [stack.trailingAnchor constraintEqualToAnchor:_getButton.leadingAnchor constant:-10],
+        [_getButton.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-14],
+        [_getButton.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
         [stack.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
         [stack.topAnchor constraintGreaterThanOrEqualToAnchor:self.contentView.topAnchor constant:10],
         [stack.bottomAnchor constraintLessThanOrEqualToAnchor:self.contentView.bottomAnchor constant:-10],
@@ -63,7 +84,12 @@
 }
 
 - (void)configureWithApp:(ABSourceApp *)app {
+    [self configureWithApp:app showOrigin:NO];
+}
+
+- (void)configureWithApp:(ABSourceApp *)app showOrigin:(BOOL)showOrigin {
     self.nameLabel.text = app.name;
+    self.getButton.hidden = app.latestVersion.downloadURL.length == 0;
     // 只保留真实功能副标题；「应用名 · by 作者」这类不显示，作者在详情页看
     NSString *subtitle = app.subtitle;
     if ([subtitle hasPrefix:app.name] ||
@@ -86,6 +112,8 @@
         NSMutableArray *rest = [NSMutableArray array];
         if (version.date) [rest addObject:[ABTheme formatRelativeDate:version.date]];
         if (version.size > 0) [rest addObject:[ABTheme formatBytes:version.size]];
+        if (showOrigin && app.origin == ABAppOriginSelfBuilt) [rest addObject:@"自建"];
+        if (showOrigin && app.origin == ABAppOriginThirdParty) [rest addObject:@"三方"];
         if (rest.count > 0) {
             [meta appendAttributedString:[[NSAttributedString alloc]
                 initWithString:[@"  ·  " stringByAppendingString:
@@ -499,7 +527,7 @@
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    return @"订阅后应用会合并进商店列表，可在「收录」页随时取消订阅。";
+    return @"订阅后应用会合并进商店列表，可在「源」页随时取消订阅。";
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView

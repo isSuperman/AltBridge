@@ -1,7 +1,7 @@
 #import "ABLocalSource.h"
 #import "ABStore.h"
 
-static NSString *const kCacheKey = @"ab.localCache";
+static NSString *const kCacheKey = @"ab.localCache2";
 static NSString *const kCacheTimeKey = @"ab.localCacheTime";
 
 @implementation ABLocalSource
@@ -24,7 +24,7 @@ static NSString *const kCacheTimeKey = @"ab.localCacheTime";
         completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
             NSInteger code = [(NSHTTPURLResponse *)response statusCode];
             if (error || code >= 400 || !data) {
-                NSString *msg = code == 403 ? @"GitHub 接口限额已用完，稍后再试或在「服务端」页填 GitHub Token"
+                NSString *msg = code == 403 ? @"GitHub 接口限额已用完，稍后再试或在「我的」页填 GitHub Token"
                     : (error.localizedDescription ?: [NSString stringWithFormat:@"请求失败（%ld）", (long)code]);
                 completion(nil, [NSError errorWithDomain:@"ABLocalSource" code:code
                     userInfo:@{NSLocalizedDescriptionKey: msg}]);
@@ -118,31 +118,37 @@ static NSString *const kCacheTimeKey = @"ab.localCacheTime";
     }];
 }
 
-+ (void)fetchForceRefresh:(BOOL)force
-               completion:(void (^)(ABSource *, NSError *))completion {
++ (void)fetchSplitForceRefresh:(BOOL)force
+                    completion:(void (^)(NSArray<ABSourceApp *> *,
+                                         NSArray<ABSourceApp *> *,
+                                         NSError *))completion {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
     NSData *cached = [defaults dataForKey:kCacheKey];
     NSDate *cachedAt = [defaults objectForKey:kCacheTimeKey];
     if (!force && cached && cachedAt &&
         [NSDate.date timeIntervalSinceDate:cachedAt] < 3600) {
         NSDictionary *dict = [NSJSONSerialization JSONObjectWithData:cached options:0 error:nil];
-        if (dict) { completion([ABSource sourceWithDictionary:dict], nil); return; }
+        if ([dict isKindOfClass:NSDictionary.class]) {
+            completion([self appsFromDicts:dict[@"repoApps"] origin:ABAppOriginSelfBuilt],
+                       [self appsFromDicts:dict[@"feedApps"] origin:ABAppOriginThirdParty], nil);
+            return;
+        }
     }
     NSArray<NSString *> *repos = ABStore.shared.localRepos;
     NSArray<NSString *> *feeds = ABStore.shared.localFeeds;
     if (repos.count == 0 && feeds.count == 0) {
-        completion([ABSource sourceWithDictionary:@{
-            @"name": @"本地商店", @"subtitle": @"GitHub Release · 本地收录", @"apps": @[]}], nil);
+        completion(@[], @[], nil);
         return;
     }
-    NSMutableArray *apps = [NSMutableArray array];
+    NSMutableArray *repoApps = [NSMutableArray array];
+    NSMutableArray *feedApps = [NSMutableArray array];
     NSMutableArray *errors = [NSMutableArray array];
     dispatch_group_t group = dispatch_group_create();
     for (NSString *repo in repos) {
         dispatch_group_enter(group);
         [self appForRepo:repo completion:^(NSDictionary *app, NSError *error) {
-            @synchronized (apps) {
-                if (app) [apps addObject:app];
+            @synchronized (repoApps) {
+                if (app) [repoApps addObject:app];
                 else if (error) [errors addObject:error.localizedDescription];
             }
             dispatch_group_leave(group);
@@ -151,34 +157,55 @@ static NSString *const kCacheTimeKey = @"ab.localCacheTime";
     for (NSString *feed in feeds) {
         dispatch_group_enter(group);
         [self getJSON:feed github:NO completion:^(id json, NSError *error) {
-            @synchronized (apps) {
+            @synchronized (feedApps) {
                 if ([json isKindOfClass:NSDictionary.class]) {
-                    for (NSDictionary *app in json[@"apps"] ?: @[]) [apps addObject:app];
+                    for (NSDictionary *app in json[@"apps"] ?: @[]) [feedApps addObject:app];
                 } else if (error) [errors addObject:error.localizedDescription];
             }
             dispatch_group_leave(group);
         }];
     }
     dispatch_group_notify(group, dispatch_get_main_queue(), ^{
-        if (apps.count == 0 && errors.count > 0) {
-            completion(nil, [NSError errorWithDomain:@"ABLocalSource" code:-3
+        if (repoApps.count == 0 && feedApps.count == 0 && errors.count > 0) {
+            completion(@[], @[], [NSError errorWithDomain:@"ABLocalSource" code:-3
                 userInfo:@{NSLocalizedDescriptionKey: errors.firstObject}]);
             return;
         }
-        NSDictionary *dict = @{
-            @"name": @"本地商店",
-            @"subtitle": @"GitHub Release · 本地收录",
-            @"apps": apps,
-        };
+        NSDictionary *dict = @{@"repoApps": repoApps, @"feedApps": feedApps};
         NSData *data = [NSJSONSerialization dataWithJSONObject:dict options:0 error:nil];
         if (data) {
             [defaults setObject:data forKey:kCacheKey];
             [defaults setObject:NSDate.date forKey:kCacheTimeKey];
         }
-        ABSource *source = [ABSource sourceWithDictionary:dict];
+        completion([self appsFromDicts:repoApps origin:ABAppOriginSelfBuilt],
+                   [self appsFromDicts:feedApps origin:ABAppOriginThirdParty], nil);
+    });
+}
+
++ (NSArray<ABSourceApp *> *)appsFromDicts:(NSArray *)dicts origin:(ABAppOrigin)origin {
+    NSMutableArray *apps = [NSMutableArray array];
+    for (NSDictionary *dict in [dicts isKindOfClass:NSArray.class] ? dicts : @[]) {
+        if (![dict isKindOfClass:NSDictionary.class]) continue;
+        ABSourceApp *app = [ABSourceApp appWithDictionary:dict];
+        app.origin = origin;
+        [apps addObject:app];
+    }
+    return apps;
+}
+
++ (void)fetchForceRefresh:(BOOL)force
+               completion:(void (^)(ABSource *, NSError *))completion {
+    [self fetchSplitForceRefresh:force
+        completion:^(NSArray<ABSourceApp *> *repoApps,
+                     NSArray<ABSourceApp *> *feedApps, NSError *error) {
+        if (error) { completion(nil, error); return; }
+        ABSource *source = [ABSource new];
+        source.name = @"本地商店";
+        source.subtitle = @"GitHub Release · 本地收录";
+        source.apps = [repoApps arrayByAddingObjectsFromArray:feedApps];
         source.generatedAt = NSDate.date;
         completion(source, nil);
-    });
+    }];
 }
 
 @end

@@ -105,7 +105,7 @@
     [stack addArrangedSubview:demoButton];
 
     UIButtonConfiguration *localConfig = [ABTheme glassButtonConfiguration];
-    localConfig.title = @"本地使用（不连服务端）";
+    localConfig.title = @"暂不配置，先逛商店";
     localConfig.baseForegroundColor = ABTheme.accentColor;
     UIButton *localButton = [UIButton buttonWithConfiguration:localConfig primaryAction:nil];
     [localButton addTarget:self action:@selector(localTapped)
@@ -261,7 +261,6 @@
 
 - (void)localTapped {
     ABStore.shared.demoMode = NO;
-    ABStore.shared.localMode = YES;
     [self dismissViewControllerAnimated:YES completion:^{
         if (self.onConnected) self.onConnected();
     }];
@@ -301,7 +300,6 @@
             ABStore.shared.serverURLString = normalized;
             ABStore.shared.adminKey = key;
             ABStore.shared.demoMode = NO;
-            ABStore.shared.localMode = NO;
             [ABTheme successHaptic];
             [NSNotificationCenter.defaultCenter
                 postNotificationName:ABConnectionDidChangeNotification object:nil];

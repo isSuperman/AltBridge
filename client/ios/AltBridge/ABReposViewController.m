@@ -12,6 +12,7 @@ typedef NS_ENUM(NSInteger, ABReposSection) {
     ABReposSectionWatch = 0,
     ABReposSectionFeeds,
     ABReposSectionTools,
+    ABReposSectionConnect,
     ABReposSectionCount,
 };
 
@@ -21,17 +22,21 @@ typedef NS_ENUM(NSInteger, ABReposSection) {
 @property (nonatomic, assign) BOOL loading;
 @property (nonatomic, assign) BOOL saving;
 @property (nonatomic, strong, nullable) NSDictionary<NSString *, ABSourceApp *> *appsByRepo;
+@property (nonatomic, assign) BOOL managingLocal;
+@property (nonatomic, strong) UISegmentedControl *scopeControl;
 @end
 
 @implementation ABReposViewController
 
 - (instancetype)init {
-    return [super initWithStyle:UITableViewStyleInsetGrouped];
+    self = [super initWithStyle:UITableViewStyleInsetGrouped];
+    if (self) _managingLocal = YES;
+    return self;
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = ABStore.shared.localMode ? @"我的收录" : @"收录仓库";
+    self.title = @"源";
     self.navigationController.navigationBar.prefersLargeTitles = YES;
     [self.tableView registerClass:ABRepoCell.class forCellReuseIdentifier:@"repo"];
 
@@ -66,20 +71,54 @@ typedef NS_ENUM(NSInteger, ABReposSection) {
       forControlEvents:UIControlEventValueChanged];
     self.refreshControl = refresh;
 
+    self.scopeControl = [[UISegmentedControl alloc]
+        initWithItems:@[@"本地收录", @"服务端收录"]];
+    self.scopeControl.selectedSegmentIndex = 0;
+    [self.scopeControl addTarget:self action:@selector(scopeChanged)
+                forControlEvents:UIControlEventValueChanged];
     [NSNotificationCenter.defaultCenter addObserver:self
         selector:@selector(connectionChanged)
             name:ABConnectionDidChangeNotification object:nil];
+    [self updateScopeHeader];
     [self reloadData];
 }
 
+- (void)scopeChanged {
+    self.managingLocal = self.scopeControl.selectedSegmentIndex == 0;
+    [ABTheme selectionHaptic];
+    self.config = nil;
+    self.appsByRepo = nil;
+    [self reloadData];
+}
+
+- (void)updateScopeHeader {
+    if (!ABStore.shared.isConnected && !ABStore.shared.demoMode) {
+        self.managingLocal = YES;
+        self.tableView.tableHeaderView = nil;
+        return;
+    }
+    if (self.tableView.tableHeaderView) return;
+    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 0, 52)];
+    self.scopeControl.translatesAutoresizingMaskIntoConstraints = NO;
+    [header addSubview:self.scopeControl];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.scopeControl.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:16],
+        [self.scopeControl.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-16],
+        [self.scopeControl.topAnchor constraintEqualToAnchor:header.topAnchor constant:8],
+        [self.scopeControl.bottomAnchor constraintEqualToAnchor:header.bottomAnchor constant:-8],
+    ]];
+    self.tableView.tableHeaderView = header;
+}
+
 - (void)connectionChanged {
+    [self updateScopeHeader];
     self.config = nil;
     self.loadError = nil;
     [self reloadData];
 }
 
 - (void)reloadData {
-    if (ABStore.shared.demoMode) {
+    if (ABStore.shared.demoMode && !self.managingLocal) {
         self.config = ABDemoData.config;
         self.loadError = nil;
         [self.refreshControl endRefreshing];
@@ -87,7 +126,7 @@ typedef NS_ENUM(NSInteger, ABReposSection) {
         [self updateEmptyState];
         return;
     }
-    if (ABStore.shared.localMode) {
+    if (self.managingLocal) {
         ABConfig *config = [ABConfig new];
         config.watch = [ABStore.shared.localRepos mutableCopy];
         config.feeds = [ABStore.shared.localFeeds mutableCopy];
@@ -170,11 +209,11 @@ typedef NS_ENUM(NSInteger, ABReposSection) {
     }
     __weak typeof(self) weakSelf = self;
     ABEmptyView *empty;
-    if (!ABStore.shared.isConnected && !ABStore.shared.demoMode) {
+    if (!self.managingLocal && !ABStore.shared.isConnected && !ABStore.shared.demoMode) {
         empty = [[ABEmptyView alloc] initWithSymbol:@"server.rack"
-            title:@"还没有连接服务器"
-            message:@"连接后可以在这里管理要转换的 GitHub 仓库和外部源。"
-            actionTitle:@"连接服务器"];
+            title:@"还没有配置服务端"
+            message:@"配置后可以在这里管理服务端要转换的 GitHub 仓库和外部源。"
+            actionTitle:@"配置服务端"];
         empty.actionHandler = ^{
             ABConnectViewController *connect = [ABConnectViewController new];
             UINavigationController *nav = [[UINavigationController alloc]
@@ -198,7 +237,7 @@ typedef NS_ENUM(NSInteger, ABReposSection) {
 
 /// 把 watch/exclude/feeds 整体提交（和网页管理页一样），成功后用服务端返回的配置刷新
 - (void)saveListsWithToast:(NSString *)toast {
-    if (ABStore.shared.localMode) {
+    if (self.managingLocal) {
         ABStore.shared.localRepos = self.config.watch ?: @[];
         ABStore.shared.localFeeds = self.config.feeds ?: @[];
         [ABLocalSource invalidateCache];
@@ -286,9 +325,12 @@ typedef NS_ENUM(NSInteger, ABReposSection) {
 }
 
 - (void)recommendedSources {
-    if (!ABStore.shared.localMode) {
-        [ABToast show:@"推荐源是本地模式功能" inView:self.view];
-        return;
+    if (!self.managingLocal) {
+        // 推荐源订阅到本地收录，先切过去
+        self.managingLocal = YES;
+        self.scopeControl.selectedSegmentIndex = 0;
+        self.config = nil;
+        [self reloadData];
     }
     ABRecommendedSourcesViewController *picker = [ABRecommendedSourcesViewController new];
     __weak typeof(self) weakSelf = self;
@@ -302,7 +344,9 @@ typedef NS_ENUM(NSInteger, ABReposSection) {
     if (![self ensureConnected]) return;
     ABFormField *field = [ABFormField fieldWithKey:@"repo" title:@"仓库"];
     field.placeholder = @"owner/repo 或 GitHub 地址";
-    field.footer = @"填带 IPA 的 GitHub 仓库，服务器会把它的 Release 转成源里的应用。也可以直接粘贴仓库主页地址。";
+    field.footer = self.managingLocal
+        ? @"填带 IPA 的 GitHub 仓库，客户端直连 GitHub 把它的 Release 列进商店。也可以直接粘贴仓库主页地址。"
+        : @"填带 IPA 的 GitHub 仓库，服务器会把它的 Release 转成源里的应用。也可以直接粘贴仓库主页地址。";
     ABFormViewController *form = [ABFormViewController new];
     form.formTitle = @"添加仓库";
     form.saveTitle = @"添加";
@@ -321,8 +365,9 @@ typedef NS_ENUM(NSInteger, ABReposSection) {
         }
         [weakSelf.config.watch addObject:repo];
         [weakSelf.tableView reloadData];
-        [weakSelf saveListsWithToast:
-            [NSString stringWithFormat:@"已添加 %@，服务器正在重建源", repo]];
+        [weakSelf saveListsWithToast:weakSelf.managingLocal
+            ? [NSString stringWithFormat:@"已添加 %@", repo]
+            : [NSString stringWithFormat:@"已添加 %@，服务器正在重建源", repo]];
         return YES;
     };
     [self presentForm:form];
@@ -333,7 +378,7 @@ typedef NS_ENUM(NSInteger, ABReposSection) {
     ABFormField *field = [ABFormField fieldWithKey:@"feed" title:@"外部源"];
     field.placeholder = @"https://…/apps.json";
     field.keyboardType = UIKeyboardTypeURL;
-    field.footer = @"别人做好的 AltStore / SideStore 源地址（apps.json），会原样合并进你的源。";
+    field.footer = @"别人做好的 AltStore / SideStore 源地址（apps.json），应用会合并进商店的三方源。";
     ABFormViewController *form = [ABFormViewController new];
     form.formTitle = @"添加外部源";
     form.saveTitle = @"添加";
@@ -354,7 +399,8 @@ typedef NS_ENUM(NSInteger, ABReposSection) {
         }
         [weakSelf.config.feeds addObject:url];
         [weakSelf.tableView reloadData];
-        [weakSelf saveListsWithToast:@"外部源已添加，服务器正在重建源"];
+        [weakSelf saveListsWithToast:weakSelf.managingLocal
+            ? @"外部源已添加" : @"外部源已添加，服务器正在重建源"];
         return YES;
     };
     [self presentForm:form];
@@ -365,8 +411,39 @@ typedef NS_ENUM(NSInteger, ABReposSection) {
     ABImportViewController *importer = [ABImportViewController new];
     __weak typeof(self) weakSelf = self;
     importer.onImport = ^(NSString *text, BOOL replace) {
-        if (ABStore.shared.demoMode) {
+        if (ABStore.shared.demoMode && !weakSelf.managingLocal) {
             [ABToast show:@"演示模式下不会真正导入" inView:weakSelf.view];
+            return;
+        }
+        if (weakSelf.managingLocal) {
+            if (replace) {
+                weakSelf.config.watch = [NSMutableArray array];
+                weakSelf.config.feeds = [NSMutableArray array];
+            }
+            NSInteger added = 0;
+            for (NSString *rawLine in [text componentsSeparatedByCharactersInSet:
+                     NSCharacterSet.newlineCharacterSet]) {
+                NSString *line = [rawLine stringByTrimmingCharactersInSet:
+                    [NSCharacterSet characterSetWithCharactersInString:@" \t-•*"]];
+                if (line.length == 0 || [line hasPrefix:@"#"]) continue;
+                // 去掉编号前缀如 "1. "
+                NSRange dot = [line rangeOfString:@". "];
+                if (dot.location != NSNotFound && dot.location <= 3)
+                    line = [line substringFromIndex:dot.location + 2];
+                NSString *repo = [ABReposViewController parseRepoInput:line];
+                NSURL *url = [NSURL URLWithString:line];
+                if (repo && ![line containsString:@"apps.json"]) {
+                    if (![weakSelf.config.watch containsObject:repo]) {
+                        [weakSelf.config.watch addObject:repo]; added++;
+                    }
+                } else if (url.host && [url.scheme hasPrefix:@"http"]) {
+                    if (![weakSelf.config.feeds containsObject:line]) {
+                        [weakSelf.config.feeds addObject:line]; added++;
+                    }
+                }
+            }
+            [weakSelf saveListsWithToast:
+                [NSString stringWithFormat:@"导入完成，新增 %ld 项", (long)added]];
             return;
         }
         [ABToast show:@"正在导入…" inView:weakSelf.view];
@@ -398,7 +475,7 @@ typedef NS_ENUM(NSInteger, ABReposSection) {
 }
 
 - (BOOL)ensureConnected {
-    if (ABStore.shared.isConnected || ABStore.shared.demoMode || ABStore.shared.localMode) return YES;
+    if (self.managingLocal || ABStore.shared.isConnected || ABStore.shared.demoMode) return YES;
     ABConnectViewController *connect = [ABConnectViewController new];
     UINavigationController *nav = [[UINavigationController alloc]
         initWithRootViewController:connect];
@@ -424,11 +501,16 @@ typedef NS_ENUM(NSInteger, ABReposSection) {
     return self.config ? ABReposSectionCount : 0;
 }
 
+- (BOOL)showsConnectEntry {
+    return !ABStore.shared.isConnected && !ABStore.shared.demoMode;
+}
+
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     switch ((ABReposSection)section) {
         case ABReposSectionWatch: return MAX((NSInteger)self.config.watch.count, 1);
         case ABReposSectionFeeds: return MAX((NSInteger)self.config.feeds.count, 1);
         case ABReposSectionTools: return 2;
+        case ABReposSectionConnect: return [self showsConnectEntry] ? 1 : 0;
         default: return 0;
     }
 }
@@ -495,6 +577,11 @@ typedef NS_ENUM(NSInteger, ABReposSection) {
                                         symbol:@"square.and.arrow.up"
                                          color:UIColor.systemIndigoColor disclosure:NO];
         }
+        case ABReposSectionConnect: {
+            return [ABCells valueCellWithTitle:@"配置 AltBridge 服务端（可选）" value:@"未配置"
+                                        symbol:@"server.rack"
+                                         color:ABTheme.accentColor disclosure:YES];
+        }
         default:
             return [UITableViewCell new];
     }
@@ -515,6 +602,13 @@ typedef NS_ENUM(NSInteger, ABReposSection) {
     if (indexPath.section == ABReposSectionTools) {
         if (indexPath.row == 0) [self batchImport];
         else [self exportLists];
+        return;
+    }
+    if (indexPath.section == ABReposSectionConnect) {
+        ABConnectViewController *connect = [ABConnectViewController new];
+        UINavigationController *nav = [[UINavigationController alloc]
+            initWithRootViewController:connect];
+        [self presentViewController:nav animated:YES completion:nil];
         return;
     }
     if (indexPath.section == ABReposSectionWatch && self.config.watch.count > 0) {

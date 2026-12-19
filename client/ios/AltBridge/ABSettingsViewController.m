@@ -2,6 +2,7 @@
 #import "ABConnectViewController.h"
 #import "ABFormViewController.h"
 #import "ABMirrorsViewController.h"
+#import "ABBackupsViewController.h"
 #import "ABTheme.h"
 #import "ABComponents.h"
 #import "ABStore.h"
@@ -52,7 +53,7 @@
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = ABStore.shared.localMode ? @"设置" : @"服务端";
+    self.title = @"我的";
     self.navigationController.navigationBar.prefersLargeTitles = YES;
     UIRefreshControl *refresh = [UIRefreshControl new];
     [refresh addTarget:self action:@selector(reloadData)
@@ -183,31 +184,26 @@
         [server addObject:[self row:@"connect" title:@"连接服务器" value:@"未连接"
                              symbol:@"server.rack" color:ABTheme.accentColor disclosure:YES]];
     }
-    if (ABStore.shared.localMode) {
-        // 本地模式：只显示本地相关 + 配置服务端的入口，服务端管理配置好才出现
+    // 本地 GitHub Token 始终可用（商店直连 GitHub 时提限额）
+    [server insertObject:[self row:@"localToken" title:@"GitHub Token（本地）"
+                          value:ABStore.shared.githubToken.length > 0 ? @"已设置" : @"未设置"
+                         symbol:@"key" color:UIColor.systemGrayColor disclosure:YES]
+                 atIndex:0];
+    if (!connected && !demo) {
+        // 未配置服务端：只留配置入口，服务端管理配置好才出现
         [server removeAllObjects];
         [server addObject:[self row:@"localToken" title:@"GitHub Token"
                               value:ABStore.shared.githubToken.length > 0 ? @"已设置" : @"未设置"
                              symbol:@"key" color:UIColor.systemGrayColor disclosure:YES]];
-        [server addObject:[self row:@"connect" title:@"配置 AltBridge 服务端"
-                              value:connected ? @"已配置" : @"未配置"
+        [server addObject:[self row:@"connect" title:@"配置 AltBridge 服务端（可选）"
+                              value:@"未配置"
                              symbol:@"server.rack" color:ABTheme.accentColor disclosure:YES]];
-        if (connected) {
-            [server addObject:[self switchRow:@"localMode" title:@"本地模式"
-                                       symbol:@"bag" color:UIColor.systemOrangeColor
-                                           on:YES enabled:YES]];
-        }
-    } else {
-        [server addObject:[self switchRow:@"localMode" title:@"本地模式"
-                                   symbol:@"bag" color:UIColor.systemOrangeColor
-                                       on:NO enabled:YES]];
     }
     [sections addObject:server];
-    [titles addObject:ABStore.shared.localMode ? @"本地" : @""];
-    [footers addObject:ABStore.shared.localMode
-        ? @"本地模式直连 GitHub Release，仓库和订阅源存在手机上；填 GitHub Token 可提高接口限额。"
-        : (connected ? @"管理密钥只保存在这台设备的钥匙串里。"
-                     : @"连接你的 AltBridge 源服务端后，这里管理它的全部配置。")];
+    [titles addObject:@""];
+    [footers addObject:connected
+        ? @"服务端是可选的自建源；管理密钥只保存在这台设备的钥匙串里。"
+        : @"不配服务端也能逛商店：本地收录和订阅源存在手机上。填 GitHub Token 可提高接口限额。"];
 
     if (config) {
         // 源设置
@@ -260,13 +256,15 @@
 
         // 备份
         [sections addObject:@[
+            [self row:@"backups" title:@"IPA 备份" value:nil
+               symbol:@"externaldrive" color:UIColor.systemPurpleColor disclosure:YES],
             [self switchRow:@"backup" title:@"备份 IPA"
                      symbol:@"externaldrive.fill" color:UIColor.systemPurpleColor
                          on:config.backup enabled:config.backupAvailable],
         ]];
         [titles addObject:@"备份"];
         [footers addObject:config.backupAvailable
-            ? @"打开后，有更新时服务器会把最新版 IPA 存到本地，每个应用保留 3 个版本。在「备份」页查看和下载。"
+            ? @"打开后，有更新时服务器会把最新版 IPA 存到本地，每个应用保留 3 个版本。点上方「IPA 备份」查看和下载。"
             : @"仅 Docker / Node 版可用，当前服务器不支持本地备份。"];
 
         // 描述本地化
@@ -289,7 +287,7 @@
     NSString *build = [NSBundle.mainBundle
         objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"1";
     [sections addObject:@[
-        [self row:@"about" title:@"AltBridge 管理端"
+        [self row:@"about" title:@"AltBridge"
             value:[NSString stringWithFormat:@"%@ (%@)", version, build]
            symbol:@"info.circle" color:UIColor.systemGrayColor disclosure:NO],
         [self row:@"github" title:@"AltBridge 项目主页" value:nil
@@ -297,7 +295,7 @@
             color:UIColor.labelColor disclosure:YES],
     ]];
     [titles addObject:@"关于"];
-    [footers addObject:@"AltBridge 把 GitHub Release 转成 AltStore / SideStore 应用源，跑在你自己的服务器上。这个 App 是它的原生管理端。"];
+    [footers addObject:@"AltBridge 是 GitHub Release 应用商店：本地收录、订阅三方源，也可连接自建服务端统一管理。"];
 
     self.sections = sections;
     self.sectionTitles = titles;
@@ -380,11 +378,6 @@
 }
 
 - (void)switchToggled:(NSString *)key isOn:(BOOL)isOn {
-    if ([key isEqualToString:@"localMode"]) {
-        ABStore.shared.localMode = isOn;
-        [ABToast show:isOn ? @"已切换到本地模式" : @"已切换到服务端模式" inView:self.view];
-        return;
-    }
     // 先本地更新，保存失败会重新拉配置回滚
     if ([key isEqualToString:@"prerelease"]) self.config.prerelease = isOn;
     if ([key isEqualToString:@"autoProxy"]) self.config.autoProxy = isOn;
@@ -409,6 +402,9 @@
             postNotificationName:ABConnectionDidChangeNotification object:nil];
     } else if ([key isEqualToString:@"disconnect"]) {
         [self confirmDisconnect];
+    } else if ([key isEqualToString:@"backups"]) {
+        [self.navigationController pushViewController:[ABBackupsViewController new]
+                                             animated:YES];
     } else if ([key isEqualToString:@"webAdmin"]) {
         [self openWebAdmin];
     } else if ([key isEqualToString:@"name"]) {

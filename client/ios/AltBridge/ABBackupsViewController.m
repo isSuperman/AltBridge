@@ -52,7 +52,7 @@
         [self updateEmptyState];
         return;
     }
-    if (!ABStore.shared.isConnected || ABStore.shared.localMode) {
+    if (!ABStore.shared.isConnected) {
         self.items = nil;
         [self.refreshControl endRefreshing];
         [self.tableView reloadData];
@@ -101,11 +101,11 @@
     }
     __weak typeof(self) weakSelf = self;
     ABEmptyView *empty;
-    if (ABStore.shared.localMode || (!ABStore.shared.isConnected && !ABStore.shared.demoMode)) {
+    if (!ABStore.shared.isConnected && !ABStore.shared.demoMode) {
         empty = [[ABEmptyView alloc] initWithSymbol:@"server.rack"
-            title:ABStore.shared.localMode ? @"本地模式没有备份" : @"还没有连接服务器"
-            message:ABStore.shared.localMode ? @"IPA 备份是服务端功能，切换到服务端模式后可用。" : @"连接后可以查看服务器上备份的 IPA。"
-            actionTitle:@"连接服务器"];
+            title:@"还没有配置服务端"
+            message:@"IPA 备份是服务端功能，配置 AltBridge 服务端后可用。"
+            actionTitle:@"配置服务端"];
         empty.actionHandler = ^{
             ABConnectViewController *connect = [ABConnectViewController new];
             UINavigationController *nav = [[UINavigationController alloc]
@@ -126,7 +126,7 @@
     } else if (!self.backupEnabled) {
         empty = [[ABEmptyView alloc] initWithSymbol:@"externaldrive.badge.plus"
             title:@"备份还没打开"
-            message:@"到「服务端」页打开「备份 IPA」，之后源里有更新时服务器会自动把最新版 IPA 存下来，每个应用保留 3 个版本。"
+            message:@"到「我的」页打开「备份 IPA」，之后源里有更新时服务器会自动把最新版 IPA 存下来，每个应用保留 3 个版本。"
             actionTitle:nil];
     } else {
         empty = [[ABEmptyView alloc] initWithSymbol:@"externaldrive"
@@ -411,7 +411,7 @@
             [ABLCSign presentImportFrom:weakSelf
                             directTitle:@"直连（从服务端备份下载）" directURL:directURL
                             mirrorTitle:@"使用镜像（服务端未配置）" mirrorURL:nil
-                             mirrorHint:@"服务端未配置镜像，到「服务端」页设置 GitHub 镜像加速"
+                             mirrorHint:@"服务端未配置镜像，到「我的」页设置 GitHub 镜像加速"
                                    name:file.file sha256:file.sha256];
             return;
         }

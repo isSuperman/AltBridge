@@ -6,7 +6,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// 应用列表行：图标 + 名称 + 副标题 + 版本/大小/日期
 @interface ABAppCell : UITableViewCell
+@property (nonatomic, copy, nullable) void (^onGet)(void);
 - (void)configureWithApp:(ABSourceApp *)app;
+/// showOrigin: 全部视图里在 meta 行末尾标「自建 / 三方」
+- (void)configureWithApp:(ABSourceApp *)app showOrigin:(BOOL)showOrigin;
 @end
 
 /// 仓库行：owner 头像 + owner/repo + 状态徽标

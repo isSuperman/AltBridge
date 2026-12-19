@@ -412,7 +412,7 @@ typedef NS_ENUM(NSInteger, ABDetailSection) {
         [ABLCSign presentImportFrom:weakSelf
                         directTitle:@"直连下载" directURL:version.downloadURL
                         mirrorTitle:mirrorTitle mirrorURL:mirror
-                         mirrorHint:@"服务端未配置镜像，到「服务端」页设置 GitHub 镜像加速"
+                         mirrorHint:@"服务端未配置镜像，到「我的」页设置 GitHub 镜像加速"
                                name:name sha256:version.sha256];
     }];
 }

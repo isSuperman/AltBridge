@@ -16,6 +16,13 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) NSString *displayVersion;
 @end
 
+/// 应用来源：自建源（服务端源 + 本地收录仓库）/ 三方源（订阅的 AltStore 源）
+typedef NS_ENUM(NSInteger, ABAppOrigin) {
+    ABAppOriginUnknown = 0,
+    ABAppOriginSelfBuilt,
+    ABAppOriginThirdParty,
+};
+
 /// 源里的一个 App（apps[] 元素，AltStore 源格式）
 @interface ABSourceApp : NSObject
 @property (nonatomic, copy) NSString *name;
@@ -29,6 +36,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) NSString *sourceURL;
 @property (nonatomic, strong) NSArray<ABAppVersion *> *versions;
 @property (nonatomic, strong) NSArray<NSString *> *screenshotURLs;
+@property (nonatomic, assign) ABAppOrigin origin;
 + (instancetype)appWithDictionary:(NSDictionary *)dict;
 @property (nonatomic, readonly, nullable) ABAppVersion *latestVersion;
 @end
