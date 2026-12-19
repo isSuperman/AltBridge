@@ -34,8 +34,8 @@ jobs:
           VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" AltBridge/Info.plist)
           mkdir -p build/Payload
           cp -R "$APP" build/Payload/
-          (cd build && zip -qry "AltBridge-iOS-$VERSION.ipa" Payload)
-          echo "IPA=AltBridge-iOS-$VERSION.ipa" >> "$GITHUB_ENV"
+          (cd build && zip -qry "AltBridge.ipa" Payload)
+          echo "IPA=AltBridge.ipa" >> "$GITHUB_ENV"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
