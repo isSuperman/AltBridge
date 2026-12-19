@@ -354,7 +354,7 @@ typedef NS_ENUM(NSInteger, ABSortMode) {
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     if (section == 1 && self.visibleApps.count > 0) {
-        return [NSString stringWithFormat:@"源内应用 · %lu", (unsigned long)self.visibleApps.count];
+        return ABStore.shared.localMode ? @"全部应用" : @"源内应用";
     }
     return nil;
 }
@@ -375,7 +375,7 @@ typedef NS_ENUM(NSInteger, ABSortMode) {
     cell.contentView.backgroundColor = UIColor.clearColor;
 
     ABGradientView *card = [ABGradientView new];
-    card.layer.cornerRadius = 22;
+    card.layer.cornerRadius = 20;
     card.layer.cornerCurve = kCACornerCurveContinuous;
     card.clipsToBounds = YES;
     card.translatesAutoresizingMaskIntoConstraints = NO;
@@ -391,7 +391,7 @@ typedef NS_ENUM(NSInteger, ABSortMode) {
     UILabel *name = [UILabel new];
     name.text = ABStore.shared.demoMode
         ? [self.source.name stringByAppendingString:@"（演示）"] : self.source.name;
-    name.font = [UIFont preferredFontForTextStyle:UIFontTextStyleTitle2];
+    name.font = [UIFont preferredFontForTextStyle:UIFontTextStyleTitle3];
     name.textColor = UIColor.whiteColor;
     name.adjustsFontForContentSizeCategory = YES;
     name.numberOfLines = 0;
@@ -401,7 +401,7 @@ typedef NS_ENUM(NSInteger, ABSortMode) {
     UILabel *subtitle = [UILabel new];
     subtitle.text = self.source.subtitle.length > 0
         ? self.source.subtitle : @"AltBridge 源服务端 · GitHub Release → AltStore / SideStore 源";
-    subtitle.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
+    subtitle.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
     subtitle.textColor = [UIColor.whiteColor colorWithAlphaComponent:0.88];
     subtitle.adjustsFontForContentSizeCategory = YES;
     subtitle.numberOfLines = 0;
@@ -409,10 +409,10 @@ typedef NS_ENUM(NSInteger, ABSortMode) {
     [card addSubview:subtitle];
 
     NSMutableArray *stats = [NSMutableArray array];
-    [stats addObject:[NSString stringWithFormat:@"收录 %lu 个应用",
+    [stats addObject:[NSString stringWithFormat:@"%lu 个应用",
                       (unsigned long)self.source.apps.count]];
     if (self.source.generatedAt) {
-        [stats addObject:[NSString stringWithFormat:@"更新于 %@",
+        [stats addObject:[NSString stringWithFormat:@"%@更新",
                           [ABTheme formatRelativeDate:self.source.generatedAt]]];
     }
     if (ABStore.shared.serverURLString.length > 0) {
@@ -435,7 +435,7 @@ typedef NS_ENUM(NSInteger, ABSortMode) {
     copyConfig.image = [ABTheme symbol:@"doc.on.doc" pointSize:13 weight:UIImageSymbolWeightSemibold];
     copyConfig.imagePadding = 6;
     copyConfig.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-    copyConfig.contentInsets = NSDirectionalEdgeInsetsMake(8, 14, 8, 14);
+    copyConfig.contentInsets = NSDirectionalEdgeInsetsMake(6, 12, 6, 12);
     copyConfig.baseForegroundColor = UIColor.whiteColor;
     UIButton *copyButton = [UIButton buttonWithConfiguration:copyConfig
         primaryAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
@@ -456,7 +456,7 @@ typedef NS_ENUM(NSInteger, ABSortMode) {
     shareConfig.image = [ABTheme symbol:@"square.and.arrow.up" pointSize:13 weight:UIImageSymbolWeightSemibold];
     shareConfig.imagePadding = 6;
     shareConfig.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-    shareConfig.contentInsets = NSDirectionalEdgeInsetsMake(8, 14, 8, 14);
+    shareConfig.contentInsets = NSDirectionalEdgeInsetsMake(6, 12, 6, 12);
     shareConfig.baseForegroundColor = UIColor.whiteColor;
     UIButton *shareButton = [UIButton buttonWithConfiguration:shareConfig
         primaryAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
@@ -479,22 +479,22 @@ typedef NS_ENUM(NSInteger, ABSortMode) {
         [card.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-4],
         [card.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor],
         [card.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor],
-        [icon.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
-        [icon.topAnchor constraintEqualToAnchor:card.topAnchor constant:18],
-        [icon.widthAnchor constraintEqualToConstant:60],
-        [icon.heightAnchor constraintEqualToConstant:60],
-        [name.leadingAnchor constraintEqualToAnchor:icon.trailingAnchor constant:14],
+        [icon.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14],
+        [icon.topAnchor constraintEqualToAnchor:card.topAnchor constant:14],
+        [icon.widthAnchor constraintEqualToConstant:44],
+        [icon.heightAnchor constraintEqualToConstant:44],
+        [name.leadingAnchor constraintEqualToAnchor:icon.trailingAnchor constant:12],
         [name.trailingAnchor constraintLessThanOrEqualToAnchor:card.trailingAnchor constant:-16],
-        [name.topAnchor constraintEqualToAnchor:card.topAnchor constant:18],
+        [name.topAnchor constraintEqualToAnchor:card.topAnchor constant:14],
         [subtitle.leadingAnchor constraintEqualToAnchor:name.leadingAnchor],
         [subtitle.trailingAnchor constraintLessThanOrEqualToAnchor:card.trailingAnchor constant:-16],
         [subtitle.topAnchor constraintEqualToAnchor:name.bottomAnchor constant:3],
-        [statsLabel.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
+        [statsLabel.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14],
         [statsLabel.trailingAnchor constraintLessThanOrEqualToAnchor:card.trailingAnchor constant:-16],
-        [statsLabel.topAnchor constraintGreaterThanOrEqualToAnchor:icon.bottomAnchor constant:14],
-        [copyButton.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
-        [copyButton.topAnchor constraintEqualToAnchor:statsLabel.bottomAnchor constant:12],
-        [copyButton.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-16],
+        [statsLabel.topAnchor constraintGreaterThanOrEqualToAnchor:icon.bottomAnchor constant:10],
+        [copyButton.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14],
+        [copyButton.topAnchor constraintEqualToAnchor:statsLabel.bottomAnchor constant:10],
+        [copyButton.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-14],
         [shareButton.leadingAnchor constraintEqualToAnchor:copyButton.trailingAnchor constant:10],
         [shareButton.centerYAnchor constraintEqualToAnchor:copyButton.centerYAnchor],
     ]];

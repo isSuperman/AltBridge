@@ -65,6 +65,14 @@
 - (void)configureWithApp:(ABSourceApp *)app {
     self.nameLabel.text = app.name;
     NSString *subtitle = app.subtitle.length > 0 ? app.subtitle : app.developerName;
+    // 服务端副标题常是「应用名 · by 开发者」，和标题重复，去掉前缀
+    if ([subtitle hasPrefix:app.name]) {
+        NSString *rest = [subtitle substringFromIndex:app.name.length];
+        rest = [rest stringByTrimmingCharactersInSet:
+            [NSCharacterSet characterSetWithCharactersInString:@" ·-—"]];
+        if (rest.length > 0) subtitle = rest;
+        else if (app.developerName.length > 0) subtitle = app.developerName;
+    }
     self.subtitleLabel.text = subtitle;
     self.subtitleLabel.hidden = subtitle.length == 0;
 
