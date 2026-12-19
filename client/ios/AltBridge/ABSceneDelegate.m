@@ -42,7 +42,7 @@
         NSInvocation *inv = [NSInvocation invocationWithMethodSignature:sig];
         inv.target = tabs;
         inv.selector = NSSelectorFromString(@"setTabBarMinimizeBehavior:");
-        NSInteger behavior = 2; // UITabBarMinimizeBehaviorOnScrollDown
+        NSInteger behavior = 1; // UITabBarMinimizeBehaviorNever
         [inv setArgument:&behavior atIndex:2];
         [inv invoke];
     }
