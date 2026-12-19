@@ -27,10 +27,10 @@
     _nameLabel.numberOfLines = 1;
 
     _subtitleLabel = [UILabel new];
-    _subtitleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
+    _subtitleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
     _subtitleLabel.textColor = UIColor.secondaryLabelColor;
     _subtitleLabel.adjustsFontForContentSizeCategory = YES;
-    _subtitleLabel.numberOfLines = 2;
+    _subtitleLabel.numberOfLines = 1;
 
     _metaLabel = [UILabel new];
     _metaLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
@@ -41,7 +41,7 @@
     UIStackView *stack = [[UIStackView alloc]
         initWithArrangedSubviews:@[_nameLabel, _subtitleLabel, _metaLabel]];
     stack.axis = UILayoutConstraintAxisVertical;
-    stack.spacing = 2;
+    stack.spacing = 3;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
 
     [self.contentView addSubview:_iconView];
@@ -49,8 +49,8 @@
     [NSLayoutConstraint activateConstraints:@[
         [_iconView.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16],
         [_iconView.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
-        [_iconView.widthAnchor constraintEqualToConstant:56],
-        [_iconView.heightAnchor constraintEqualToConstant:56],
+        [_iconView.widthAnchor constraintEqualToConstant:48],
+        [_iconView.heightAnchor constraintEqualToConstant:48],
         [_iconView.topAnchor constraintGreaterThanOrEqualToAnchor:self.contentView.topAnchor constant:10],
         [_iconView.bottomAnchor constraintLessThanOrEqualToAnchor:self.contentView.bottomAnchor constant:-10],
         [stack.leadingAnchor constraintEqualToAnchor:_iconView.trailingAnchor constant:14],
@@ -64,14 +64,12 @@
 
 - (void)configureWithApp:(ABSourceApp *)app {
     self.nameLabel.text = app.name;
-    NSString *subtitle = app.subtitle.length > 0 ? app.subtitle : app.developerName;
-    // 服务端副标题常是「应用名 · by 开发者」，和标题重复，去掉前缀
-    if ([subtitle hasPrefix:app.name]) {
-        NSString *rest = [subtitle substringFromIndex:app.name.length];
-        rest = [rest stringByTrimmingCharactersInSet:
-            [NSCharacterSet characterSetWithCharactersInString:@" ·-—"]];
-        if (rest.length > 0) subtitle = rest;
-        else if (app.developerName.length > 0) subtitle = app.developerName;
+    // 只保留真实功能副标题；「应用名 · by 作者」这类不显示，作者在详情页看
+    NSString *subtitle = app.subtitle;
+    if ([subtitle hasPrefix:app.name] ||
+        [subtitle hasPrefix:@"by "] ||
+        [subtitle isEqualToString:app.developerName]) {
+        subtitle = nil;
     }
     self.subtitleLabel.text = subtitle;
     self.subtitleLabel.hidden = subtitle.length == 0;
