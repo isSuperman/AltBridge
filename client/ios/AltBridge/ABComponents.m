@@ -447,8 +447,6 @@
           @"url": @"https://provenance-emu.com/apps.json"},
         @{@"name": @"OatmealDome", @"desc": @"DolphiniOS（GameCube / Wii 模拟器）",
           @"url": @"https://altstore.oatmealdome.me"},
-        @{@"name": @"AppTesters", @"desc": @"社区 IPA 仓库，应用较多",
-          @"url": @"https://repository.apptesters.org"},
     ];
 }
 
